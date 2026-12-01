@@ -168,3 +168,46 @@ export async function trafficTop(scope: LogScope, opts: { dim: string; limit: nu
   )
   return sanitizeLogRows(rows)
 }
+
+/**
+ * Request flow for the traffic Sankey: country (top 8, rest "Other") → Human/Bot → status class.
+ * One grouped query; the two link layers are summed from it in JS so both stay consistent.
+ * Node names are unique across layers, which the Sankey requires.
+ */
+export async function trafficFlow(scope: LogScope) {
+  const rows = await queryLogs(
+    `WITH base AS (
+       SELECT coalesce(country, 'Unknown') AS c,
+              is_bot,
+              CASE WHEN status IS NULL THEN 'No status'
+                   WHEN status >= 500 THEN '5xx'
+                   WHEN status >= 400 THEN '4xx'
+                   WHEN status >= 300 THEN '3xx'
+                   ELSE '2xx' END AS sc
+       FROM access_log
+       WHERE server_id IN ${serverIdsClause(scope.serverIds)} AND ts BETWEEN $from AND $to
+     ),
+     top AS (SELECT c FROM base GROUP BY c ORDER BY count(*) DESC LIMIT 8)
+     SELECT CASE WHEN c IN (SELECT c FROM top) THEN c ELSE 'Other' END AS country,
+            CASE WHEN is_bot THEN 'Bot' ELSE 'Human' END AS audience,
+            sc AS status_class,
+            count(*) AS requests
+     FROM base
+     GROUP BY 1, 2, 3`,
+    rangeParams(scope),
+  )
+  const clean = sanitizeLogRows(rows) as { country: string; audience: string; status_class: string; requests: number }[]
+  const links = new Map<string, { source: string; target: string; value: number }>()
+  const add = (source: string, target: string, value: number) => {
+    const key = `${source}\u0000${target}`
+    const l = links.get(key) ?? { source, target, value: 0 }
+    l.value += value
+    links.set(key, l)
+  }
+  for (const r of clean) {
+    const n = Number(r.requests)
+    add(r.country, r.audience, n)
+    add(r.audience, r.status_class, n)
+  }
+  return { links: [...links.values()] }
+}

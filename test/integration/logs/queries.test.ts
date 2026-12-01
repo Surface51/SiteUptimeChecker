@@ -5,19 +5,20 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { resolveLogServers, type LogScope } from '../../../server/utils/logs/apiHelpers'
 import { runIngest } from '../../../server/utils/logs/ingest/queue'
 import { closeLogDb } from '../../../server/utils/logs/logDb'
-import { botsOverview } from '../../../server/utils/logs/queries/bots'
+import { botsByName, botsOverview } from '../../../server/utils/logs/queries/bots'
 import { explorerRows } from '../../../server/utils/logs/queries/explorer'
 import { httpErrorTop, phpErrorGroups } from '../../../server/utils/logs/queries/errors'
 import { perfEndpoints, perfPercentiles } from '../../../server/utils/logs/queries/perf'
 import { buildBlockRules, securityThreats } from '../../../server/utils/logs/queries/security'
 import { correlationTimeline } from '../../../server/utils/logs/queries/timeline'
 import {
+  trafficFlow,
   trafficOverview,
   trafficStatusCodes,
   trafficTimeseries,
   trafficTop,
 } from '../../../server/utils/logs/queries/traffic'
-import { visitorCountries } from '../../../server/utils/logs/queries/visitors'
+import { visitorCountries, visitorHierarchy } from '../../../server/utils/logs/queries/visitors'
 
 // Opening a DuckDB instance (native load, schema migration) before the first assertion can
 // take several seconds on its own, and vitest runs these files in parallel with each other.
@@ -203,6 +204,39 @@ describe('bots and correlation', () => {
     const names = new Set(series.map((row) => row.series))
     expect(names.has('5xx')).toBe(true)
     expect(names.has('php_errors')).toBe(true)
+  })
+})
+
+describe('flow, hierarchy and per-bot series', () => {
+  it('builds consistent sankey layers: country → audience → status class', async () => {
+    const { links } = await trafficFlow(scope)
+    const total = (pred: (l: { source: string; target: string }) => boolean) =>
+      links.filter(pred).reduce((a, l) => a + l.value, 0)
+    const audiences = new Set(['Human', 'Bot'])
+    // Every request appears exactly once in each layer.
+    expect(total((l) => audiences.has(l.target))).toBe(49)
+    expect(total((l) => audiences.has(l.source))).toBe(49)
+    expect(total((l) => l.source === 'Bot')).toBe(1)
+    expect(total((l) => l.target === '5xx')).toBe(6)
+    expect(total((l) => l.target === '4xx')).toBe(12)
+  })
+
+  it('nests human traffic as device → os → browser with consistent sums', async () => {
+    const tree = await visitorHierarchy(scope)
+    const sum = tree.reduce((a, n) => a + n.value, 0)
+    expect(sum).toBe(48) // the Googlebot hit is excluded
+    for (const device of tree) {
+      expect(device.children!.reduce((a, n) => a + n.value, 0)).toBe(device.value)
+    }
+  })
+
+  it('returns a dense per-bot series with every band in every bucket', async () => {
+    const { names, series } = await botsByName(scope)
+    expect(names.length).toBeGreaterThan(0)
+    const buckets = new Set(series.map((r) => r.bucket))
+    expect(series).toHaveLength(buckets.size * names.length)
+    expect(series.reduce((a, r) => a + r.value, 0)).toBe(1)
+    expect([...buckets].every((b) => !Number.isNaN(new Date(b).getTime()))).toBe(true)
   })
 })
 
