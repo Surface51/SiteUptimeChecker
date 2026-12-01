@@ -40,6 +40,23 @@ const { data: lighthouseHistory, refresh: refreshLighthouse } = await useFetch<L
   { query: computed(() => ({ formFactor: lhFormFactor.value, days: 30 })), default: () => [] },
 )
 
+// Response-time spread per hour (6h/24h ranges) or per UTC day (7d) for the boxplot.
+const distributionGroups = computed(() => {
+  const byDay = selectedHours.value > 24
+  // Keyed on "YYYY-MM-DD" / "YYYY-MM-DD HH" so the same hour on two days stays two buckets and
+  // keys sort chronologically as plain strings.
+  const buckets = new Map<string, (number | null)[]>()
+  for (const p of history.value ?? []) {
+    const key = p.checkedAt.replace('T', ' ').slice(0, byDay ? 10 : 13)
+    const list = buckets.get(key) ?? []
+    list.push(p.timeTotal)
+    buckets.set(key, list)
+  }
+  return [...buckets.keys()]
+    .sort()
+    .map((key) => ({ label: byDay ? key.slice(5) : `${key.slice(11)}:00`, values: buckets.get(key)! }))
+})
+
 usePoll(() => {
   refreshHistory()
   refreshIncidents()
@@ -63,6 +80,16 @@ usePoll(() => {
         :incidents="incidents ?? []"
         :maintenance-windows="maintenanceWindows ?? []"
       />
+    </UiCard>
+
+    <UiCard>
+      <UiSectionHeading as="h3" class="mb-4">
+        Response time distribution
+        <template #actions>
+          <span class="text-xs text-tertiary">per {{ selectedHours > 24 ? 'day' : 'hour' }} (UTC)</span>
+        </template>
+      </UiSectionHeading>
+      <LatencyBoxplot :groups="distributionGroups" :height="240" />
     </UiCard>
 
     <UiCard>
