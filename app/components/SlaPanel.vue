@@ -11,14 +11,7 @@ function fmtDuration(seconds: number): string {
   return `${(seconds / 86400).toFixed(1)}d`
 }
 
-const budgetPct = computed(() => Math.min(100, Math.round(props.sla.budgetUsedPct)))
 const budgetOver = computed(() => props.sla.budgetUsedPct > 100)
-
-const budgetColor = computed(() => {
-  if (props.sla.budgetUsedPct > 100) return chartColors.down
-  if (props.sla.budgetUsedPct > 75) return chartColors.degraded
-  return chartColors.up
-})
 
 const met = computed(() => props.sla.achievedPct >= props.sla.target)
 
@@ -88,16 +81,17 @@ const trailingOption = computed<EChartsOption>(() => ({
       />
     </div>
 
-    <div class="mt-6">
-      <div class="mb-1.5 flex items-baseline justify-between text-sm">
-        <span class="text-secondary">Error budget</span>
-        <span :class="budgetOver ? 'text-down font-semibold' : 'text-tertiary'">
+    <div class="mt-6 flex flex-wrap items-center gap-6">
+      <SlaBudgetGauge :sla="sla" />
+      <div class="flex flex-col gap-1.5 text-sm">
+        <span class="text-xs tracking-wide text-tertiary uppercase">Error budget</span>
+        <span :class="budgetOver ? 'font-semibold text-down' : 'text-primary'">
           {{ Math.round(sla.budgetUsedPct) }}% used
-          · {{ fmtDuration(sla.downSeconds) }} down of {{ fmtDuration(sla.allowedDownSeconds) }} allowed
         </span>
-      </div>
-      <div class="h-2.5 w-full overflow-hidden rounded-full bg-sunken">
-        <div class="h-full rounded-full transition-all" :style="{ width: `${budgetPct}%`, background: budgetColor }" />
+        <span class="text-tertiary">
+          {{ fmtDuration(sla.downSeconds) }} down of {{ fmtDuration(sla.allowedDownSeconds) }} allowed
+        </span>
+        <span class="text-xs text-tertiary">The tick marks how much of the month has elapsed.</span>
       </div>
     </div>
 
