@@ -2,9 +2,23 @@
 import type { SeoIssueGroup } from '#shared/types'
 import { seoIssueLabel, seoSeverityLabel, seoSeverityTone } from '~/utils/seoDisplay'
 
-defineProps<{ groups: SeoIssueGroup[] }>()
+const props = defineProps<{
+  groups: SeoIssueGroup[]
+  /** "severity:code" of a group to open and scroll to (set by the SEO issue treemap). */
+  focusKey?: string | null
+}>()
 
 const open = ref(new Set<string>())
+
+watch(
+  () => props.focusKey,
+  async (key) => {
+    if (!key) return
+    open.value = new Set(open.value).add(key)
+    await nextTick()
+    document.getElementById(`seo-group-${key}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  },
+)
 function toggle(key: string) {
   const next = new Set(open.value)
   if (next.has(key)) next.delete(key)
@@ -18,7 +32,12 @@ const MAX_SHOWN = 100
 <template>
   <UiEmptyState v-if="!groups.length" icon="task_alt">No issues found in the latest crawl.</UiEmptyState>
   <div v-else class="overflow-hidden rounded-lg border border-border-default bg-raised">
-    <div v-for="g in groups" :key="`${g.severity}:${g.code}`" class="border-b border-border-default last:border-0">
+    <div
+      v-for="g in groups"
+      :id="`seo-group-${g.severity}:${g.code}`"
+      :key="`${g.severity}:${g.code}`"
+      class="scroll-mt-6 border-b border-border-default last:border-0"
+    >
       <button
         type="button"
         class="flex w-full items-center gap-3 px-4 py-3 text-left text-sm hover:bg-sunken"

@@ -34,6 +34,15 @@ async function crawlNow() {
   }
 }
 
+// Clicking a treemap tile opens and scrolls to that group in the issues table. Reset first so
+// clicking the same tile twice still fires the table's watcher.
+const focusKey = ref<string | null>(null)
+async function focusGroup(key: string) {
+  focusKey.value = null
+  await nextTick()
+  focusKey.value = key
+}
+
 function formatTime(iso: string) {
   return new Date(`${iso.replace(' ', 'T')}Z`).toLocaleString()
 }
@@ -108,7 +117,20 @@ const trendOption = computed<EChartsOption>(() => {
         <BaseChart :option="trendOption" />
       </div>
 
-      <SeoIssuesTable v-if="overview?.latestCrawl" :groups="overview.groups" />
+      <div
+        v-if="overview?.latestCrawl && (overview.funnel || overview.groups.length)"
+        class="mb-6 grid grid-cols-1 gap-6 lg:grid-cols-2"
+      >
+        <div v-if="overview.funnel">
+          <span class="text-xs tracking-wide text-tertiary uppercase">Page funnel</span>
+          <SeoCrawlFunnel class="mt-2" :funnel="overview.funnel" />
+        </div>
+        <div v-if="overview.groups.length">
+          <span class="text-xs tracking-wide text-tertiary uppercase">Issues by type</span>
+          <SeoIssueTreemap class="mt-2" :groups="overview.groups" @select="focusGroup" />
+        </div>
+      </div>
+      <SeoIssuesTable v-if="overview?.latestCrawl" :groups="overview.groups" :focus-key="focusKey" />
       <UiEmptyState v-else icon="travel_explore">
         The first crawl reads robots.txt and the sitemap, then visits up to 500 pages.
       </UiEmptyState>

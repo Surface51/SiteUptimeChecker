@@ -678,4 +678,14 @@ export interface SeoOverview {
   groups: SeoIssueGroup[]
   trend: { crawlId: number; startedAt: string; error: number; warn: number; info: number }[]
   job: SeoCrawlJob | null
+  /** Latest crawl's page funnel (each stage a subset of the one before); null before any crawl. */
+  funnel: SeoFunnel | null
+}
+
+export interface SeoFunnel {
+  sitemapUrls: number
+  crawled: number
+  ok: number
+  indexable: number
+  clean: number
 }
