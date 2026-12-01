@@ -89,6 +89,12 @@ type ChartPalette = {
    * fill. See logSeriesPalette() for why this pairing specifically.
    */
   logAlt: string
+  /**
+   * Single-hue sequential ramp (low → high magnitude) for heatmaps of "more is worse" metrics
+   * like latency. One hue, stepped in lightness — light mode runs pale → deep, dark mode runs
+   * dim → bright so high values always pop against the surface.
+   */
+  seq: string[]
   /** The card background charts sit on — used to cut gaps between stacked segments. */
   surface: string
   tooltipBg: string
@@ -111,6 +117,7 @@ const LIGHT_PALETTE: ChartPalette = {
   extra1: '#5c5c5c', // gray-600
   extra2: '#b8b8b8', // gray-300
   logAlt: '#3a6fb5',
+  seq: ['#fbe4e2', '#f2a09b', '#e4312b', '#8f1813'],
   surface: '#ffffff',
   tooltipBg: '#ffffff',
   tooltipBorder: '#dcdcdc',
@@ -132,6 +139,7 @@ const DARK_PALETTE: ChartPalette = {
   extra1: '#b8b8b8', // gray-300
   extra2: '#5c5c5c', // gray-600
   logAlt: '#5f8fd0',
+  seq: ['#3b1614', '#86302b', '#f0473f', '#ffb8b3'],
   surface: '#0a0a0a',
   tooltipBg: '#0a0a0a',
   tooltipBorder: '#262626',
@@ -139,10 +147,11 @@ const DARK_PALETTE: ChartPalette = {
 
 // Reactive so chart components — which all read these inside computed() — re-render
 // when the theme flips. Mutated in place; never destructure it at a call site.
-export const chartColors = reactive<ChartPalette>({ ...LIGHT_PALETTE })
+export const chartColors = reactive<ChartPalette>({ ...LIGHT_PALETTE, seq: [...LIGHT_PALETTE.seq] })
 
 export function setChartMode(mode: 'light' | 'dark') {
-  Object.assign(chartColors, mode === 'dark' ? DARK_PALETTE : LIGHT_PALETTE)
+  const p = mode === 'dark' ? DARK_PALETTE : LIGHT_PALETTE
+  Object.assign(chartColors, p, { seq: [...p.seq] })
 }
 
 // The DB stores "YYYY-MM-DD HH:MM:SS" (UTC, no offset) — normalize to a real timestamp.

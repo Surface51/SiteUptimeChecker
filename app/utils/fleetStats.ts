@@ -60,6 +60,23 @@ export function worstP95Ms(sites: SiteSummary[]): number | null {
   return Math.max(...values)
 }
 
+/** Median of the non-null values; null when there are none. */
+export function median(values: (number | null | undefined)[]): number | null {
+  const v = values.filter((x): x is number => x !== null && x !== undefined).sort((a, b) => a - b)
+  if (!v.length) return null
+  const mid = Math.floor(v.length / 2)
+  return v.length % 2 ? v[mid]! : (v[mid - 1]! + v[mid]!) / 2
+}
+
+/** Mean Lighthouse performance score (0–100) of the sites that have one, for a form factor. */
+export function meanLighthouse(sites: SiteSummary[], formFactor: 'mobile' | 'desktop' = 'mobile'): number | null {
+  return meanOf(sites.map((s) => (formFactor === 'mobile' ? s.latestPerformance : s.latestPerformanceDesktop)))
+}
+
+/** Sites whose trailing-24h p95 is over their own degraded threshold. */
+export const slowSitesCount = (sites: SiteSummary[]) =>
+  sites.filter((s) => s.p95Ms24h !== null && s.degradedMs > 0 && s.p95Ms24h > s.degradedMs).length
+
 // Median of per-site p50s — the typical site's typical response, so one slow outlier doesn't drag it.
 export function medianP50Ms(sites: SiteSummary[]): number | null {
   const values = sites
