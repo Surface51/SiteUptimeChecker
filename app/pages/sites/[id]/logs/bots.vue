@@ -10,6 +10,11 @@ const { data: bots, pending } = useLogView<{ summary: any; topBots: any[] }>('bo
 
 const { data: timeseries } = useLogView<{ series: any[] }>('bots/timeseries', () => ({ series: [] }))
 
+const { data: byName } = useLogView<{ names: string[]; series: { bucket: string; series: string; value: number }[] }>(
+  'bots/by-name',
+  () => ({ names: [], series: [] }),
+)
+
 const { data: crawlers, pending: crawlersPending } = useLogView<{ crawlers: any[] }>(
   'bots/facet-crawlers',
   () => ({ crawlers: [] }),
@@ -66,6 +71,13 @@ const crawlerColumns: LogColumn[] = [
           type="line"
           :value-formatter="formatCount"
         />
+      </div>
+    </UiCard>
+
+    <UiCard>
+      <div class="flex flex-col gap-4">
+        <UiSectionHeading as="h3">Crawlers over time</UiSectionHeading>
+        <LogsCrawlerRiver :names="byName?.names ?? []" :rows="byName?.series ?? []" />
       </div>
     </UiCard>
 
