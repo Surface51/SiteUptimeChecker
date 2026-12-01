@@ -3,43 +3,7 @@ import type { CheckRow } from '#shared/types'
 
 const props = defineProps<{ check: CheckRow }>()
 
-interface Segment {
-  label: string
-  ms: number
-  colorClass: string
-}
-
-const segments = computed<Segment[]>(() => {
-  const c = props.check
-  const segs: Segment[] = []
-  let cursor = 0
-
-  // Neutral ramp into the accent, matching the design system's phase breakdown.
-  if (c.timeDns !== null) {
-    segs.push({ label: 'DNS lookup', ms: c.timeDns - cursor, colorClass: 'bg-neutral' })
-    cursor = c.timeDns
-  }
-  if (c.timeTcp !== null) {
-    segs.push({ label: 'TCP connect', ms: c.timeTcp - cursor, colorClass: 'bg-secondary' })
-    cursor = c.timeTcp
-  }
-  if (c.timeTls !== null) {
-    segs.push({ label: 'TLS handshake', ms: c.timeTls - cursor, colorClass: 'bg-primary' })
-    cursor = c.timeTls
-  }
-  if (c.timeTtfb !== null) {
-    segs.push({ label: 'Waiting (TTFB)', ms: c.timeTtfb - cursor, colorClass: 'bg-accent' })
-    cursor = c.timeTtfb
-  }
-  if (c.timeTotal !== null && c.timeTotal > cursor) {
-    segs.push({ label: 'Content download', ms: c.timeTotal - cursor, colorClass: 'bg-maint' })
-    cursor = c.timeTotal
-  }
-
-  return segs.filter((s) => s.ms >= 0)
-})
-
-const total = computed(() => Math.max(props.check.timeTotal ?? 0, 1))
+const hasTimings = computed(() => props.check.timeTotal !== null || props.check.timeTtfb !== null)
 
 const securityHeaderLabels: Record<string, string> = {
   'strict-transport-security': 'Strict-Transport-Security',
@@ -65,23 +29,9 @@ const securityHeaderLabels: Record<string, string> = {
       Content assertion failed: {{ check.assertionDetail }}
     </div>
 
-    <UiCard v-if="segments.length" padding="p-5">
+    <UiCard v-if="hasTimings" padding="p-5">
       <h3 class="mb-4 font-display text-base font-semibold text-primary">Timing waterfall</h3>
-      <div class="flex h-4 w-full overflow-hidden rounded-full bg-sunken">
-        <div
-          v-for="seg in segments"
-          :key="seg.label"
-          :class="seg.colorClass"
-          :style="{ width: `${Math.max((seg.ms / total) * 100, 0.5)}%` }"
-        />
-      </div>
-      <div class="mt-4 flex flex-wrap gap-x-5 gap-y-2 text-xs">
-        <div v-for="seg in segments" :key="'legend-' + seg.label" class="flex items-center gap-1.5">
-          <span class="h-2 w-2 rounded-full" :class="seg.colorClass" />
-          <span class="text-secondary">{{ seg.label }}</span>
-          <span class="font-medium text-primary">{{ Math.round(seg.ms) }} ms</span>
-        </div>
-      </div>
+      <CheckWaterfall :check="check" />
     </UiCard>
 
     <UiCard padding="p-5">
