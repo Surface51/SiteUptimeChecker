@@ -10,11 +10,21 @@ const navItems = [
   { to: '/', label: 'Dashboard', icon: 'dashboard', exact: true },
   { to: '/triage', label: 'Triage', icon: 'emergency_home', exact: false },
   { to: '/incidents', label: 'Incidents', icon: 'crisis_alert', exact: false },
+  { to: '/performance', label: 'Performance', icon: 'speed', exact: false },
   { to: '/compare', label: 'Compare', icon: 'compare_arrows', exact: false },
   { to: '/logs', label: 'Logs', icon: 'receipt_long', exact: false },
   { to: '/notifications', label: 'Notifications', icon: 'notifications', exact: true },
   { to: '/settings/notifications', label: 'Settings', icon: 'tune', exact: false },
 ]
+
+// The dashboard and /performance share the fleet filter (useFleetFilter): moving between them
+// keeps the selected tags/platforms instead of resetting to the whole fleet.
+const FLEET_PAGES = new Set(['/', '/performance'])
+function linkTo(to: string) {
+  if (!FLEET_PAGES.has(to) || !FLEET_PAGES.has(route.path)) return to
+  const { tags, platforms } = route.query
+  return tags || platforms ? { path: to, query: { tags, platforms } } : to
+}
 
 const { open: openCommandPalette } = useCommandPalette()
 
@@ -75,7 +85,7 @@ watch(() => route.fullPath, closeMenu)
       <NuxtLink
         v-for="item in navItems"
         :key="item.to"
-        :to="item.to"
+        :to="linkTo(item.to)"
         :exact-active-class="item.exact ? 'bg-accent! text-white! font-semibold' : ''"
         :active-class="item.exact ? '' : 'bg-accent! text-white! font-semibold'"
         class="flex items-center justify-between gap-2.5 rounded-full px-3 py-2.5 text-sm font-medium text-neutral-300 no-underline transition-colors duration-100 ease-snappy hover:bg-white/10 hover:text-white"
@@ -183,7 +193,7 @@ watch(() => route.fullPath, closeMenu)
           <NuxtLink
             v-for="item in navItems"
             :key="item.to"
-            :to="item.to"
+            :to="linkTo(item.to)"
             :exact-active-class="item.exact ? 'bg-accent! text-white! font-semibold' : ''"
             :active-class="item.exact ? '' : 'bg-accent! text-white! font-semibold'"
             class="flex items-center justify-between gap-2.5 rounded-full px-3 py-2.5 text-sm font-medium text-neutral-300 no-underline transition-colors duration-100 ease-snappy hover:bg-white/10 hover:text-white"

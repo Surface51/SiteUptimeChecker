@@ -140,53 +140,17 @@ watch(view, (v) => {
             />
           </div>
 
-          <div v-if="platformOptions.length" class="flex flex-wrap items-center gap-2">
-            <span class="mr-1 text-xs tracking-wide text-tertiary uppercase">Platform</span>
-            <UiChip
-              v-for="opt in platformOptions"
-              :key="opt.platform"
-              size="sm"
-              :active="selectedPlatforms.includes(opt.platform)"
-              @click="togglePlatform(opt.platform)"
-            >
-              <span class="inline-flex items-center gap-1.5">
-                <PlatformIcon :platform="opt.platform" :size="14" />
-                {{ opt.platform }}
-                <span class="opacity-70">{{ opt.count }}</span>
-              </span>
-            </UiChip>
-            <button
-              v-if="selectedPlatforms.length"
-              type="button"
-              class="cursor-pointer border-none bg-transparent text-sm text-tertiary transition-colors hover:text-primary"
-              @click="selectedPlatforms = []"
-            >
-              Clear
-            </button>
-          </div>
-
-          <div class="flex flex-wrap items-center gap-2">
-            <template v-if="allTags.length">
-              <span class="mr-1 text-xs tracking-wide text-tertiary uppercase">Filter</span>
-              <UiChip
-                v-for="tag in allTags"
-                :key="tag"
-                size="sm"
-                :active="selectedTags.some((t) => t.toLowerCase() === tag.toLowerCase())"
-                @click="toggleFilterTag(tag)"
-              >
-                {{ tag }}
-              </UiChip>
-              <button
-                v-if="selectedTags.length"
-                type="button"
-                class="cursor-pointer border-none bg-transparent text-sm text-tertiary transition-colors hover:text-primary"
-                @click="selectedTags = []"
-              >
-                Clear
-              </button>
-            </template>
-            <div class="ml-auto flex flex-wrap gap-2">
+          <FleetFilterBar
+            :all-tags="allTags"
+            :selected-tags="selectedTags"
+            :platform-options="platformOptions"
+            :selected-platforms="selectedPlatforms"
+            @toggle-tag="toggleFilterTag"
+            @toggle-platform="togglePlatform"
+            @clear-tags="selectedTags = []"
+            @clear-platforms="selectedPlatforms = []"
+          >
+            <template #trailing>
               <UiChip
                 v-for="opt in sortOptions"
                 :key="opt.value"
@@ -196,8 +160,8 @@ watch(view, (v) => {
               >
                 Sort: {{ opt.label }}
               </UiChip>
-            </div>
-          </div>
+            </template>
+          </FleetFilterBar>
         </template>
 
         <UiEmptyState v-if="!visibleSites.length" icon="filter_alt_off">No sites match.</UiEmptyState>

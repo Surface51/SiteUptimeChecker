@@ -7,6 +7,7 @@ import { PLATFORMS, matchPlatform, type Platform } from '#shared/taxonomy'
  */
 export function useFleetFilter(sites: Ref<SiteSummary[]>) {
   const route = useRoute()
+  const router = useRouter()
 
   const allTags = computed(() => {
     const names = new Set<string>()
@@ -56,6 +57,18 @@ export function useFleetFilter(sites: Ref<SiteSummary[]>) {
     return base.filter((s) => {
       const have = new Set(s.tags.map((t) => t.toLowerCase()))
       return wanted.every((t) => have.has(t))
+    })
+  })
+
+  // Mirror the selection into ?tags= / ?platforms= so a filtered view survives a reload, can be
+  // shared, and carries between the dashboard and /performance (see AppSidebar's fleet links).
+  watch([selectedTags, selectedPlatforms], ([tags, platforms]) => {
+    router.replace({
+      query: {
+        ...route.query,
+        tags: tags.length ? tags.join(',') : undefined,
+        platforms: platforms.length ? platforms.join(',') : undefined,
+      },
     })
   })
 
