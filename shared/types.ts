@@ -273,6 +273,21 @@ export interface DailyUptime {
   p95Ms: number | null
 }
 
+/** One site-day of response-time stats for the fleet performance page. */
+export interface FleetPerfDay {
+  date: string
+  p50Ms: number | null
+  p95Ms: number | null
+  avgMs: number | null
+  checks: number
+}
+
+/** Per-site daily response-time series, oldest day first, one entry per day in the range. */
+export interface FleetDailyPerformance {
+  siteId: number
+  days: FleetPerfDay[]
+}
+
 export interface ComparePhaseAverages {
   dns: number | null
   tcp: number | null

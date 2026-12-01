@@ -18,7 +18,8 @@ export function utcDay(d: Date): string {
   return d.toISOString().slice(0, 10)
 }
 
-function percentile(sortedAsc: number[], p: number): number | null {
+/** Nearest-rank percentile of an ascending-sorted array (p in 0..1); null when empty. */
+export function percentile(sortedAsc: number[], p: number): number | null {
   if (!sortedAsc.length) return null
   const idx = Math.min(sortedAsc.length - 1, Math.ceil(sortedAsc.length * p) - 1)
   return sortedAsc[Math.max(0, idx)] ?? null

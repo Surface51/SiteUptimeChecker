@@ -2,7 +2,7 @@ import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import Database from 'better-sqlite3'
 import type { SiteSettings } from './siteSettings'
-import { downSecondsForDay, downSecondsInRange } from './rollup'
+import { downSecondsForDay, downSecondsInRange, percentile } from './rollup'
 import type {
   SeoCrawl,
   SeoIssue,
@@ -16,6 +16,7 @@ import type {
   ComparePhaseAverages,
   CompareRow,
   DailyUptime,
+  FleetDailyPerformance,
   DnsRecords,
   DnsRecordSet,
   IncidentListRow,
@@ -1151,6 +1152,88 @@ export function getDailyUptime(siteId: number, days = 30): DailyUptime[] {
     })
   }
   return result
+}
+
+/**
+ * Daily response-time stats for every enabled site over the last `days` UTC days (today
+ * included), for the fleet performance page. Same source rules as getDailyUptime: a
+ * `daily_uptime` rollup is authoritative for any day it covers, and days without one (today,
+ * and any day the midnight tick hasn't reached yet) are computed live from raw `checks`.
+ * Two queries for the whole fleet rather than one per site.
+ */
+export function getFleetDailyPerformance(days: number): FleetDailyPerformance[] {
+  const since = `-${days - 1} days`
+  type Agg = { p50Ms: number | null; p95Ms: number | null; avgMs: number | null; checks: number }
+  const bySite = new Map<number, Map<string, Agg>>()
+  const slot = (siteId: number) => {
+    let m = bySite.get(siteId)
+    if (!m) bySite.set(siteId, (m = new Map()))
+    return m
+  }
+
+  const rollups = getDb()
+    .prepare(
+      `SELECT site_id, day, p50_ms, p95_ms, avg_ms, total_checks
+       FROM daily_uptime WHERE day >= date('now', ?)`,
+    )
+    .all(since) as {
+    site_id: number
+    day: string
+    p50_ms: number | null
+    p95_ms: number | null
+    avg_ms: number | null
+    total_checks: number
+  }[]
+  for (const r of rollups) {
+    slot(r.site_id).set(r.day, { p50Ms: r.p50_ms, p95Ms: r.p95_ms, avgMs: r.avg_ms, checks: r.total_checks })
+  }
+
+  // Live fill: only for site-days with no rollup. Pull just the timings and bucket in JS —
+  // SQLite has no percentile aggregate.
+  const raw = getDb()
+    .prepare(
+      `SELECT site_id, date(checked_at) AS day, time_total
+       FROM checks WHERE checked_at >= date('now', ?)`,
+    )
+    .all(since) as { site_id: number; day: string; time_total: number | null }[]
+  const live = new Map<string, { siteId: number; day: string; count: number; times: number[] }>()
+  for (const r of raw) {
+    if (bySite.get(r.site_id)?.has(r.day)) continue // rollup wins
+    const key = `${r.site_id}|${r.day}`
+    let b = live.get(key)
+    if (!b) live.set(key, (b = { siteId: r.site_id, day: r.day, count: 0, times: [] }))
+    b.count += 1
+    if (r.time_total !== null) b.times.push(r.time_total)
+  }
+  for (const b of live.values()) {
+    const times = b.times.sort((x, y) => x - y)
+    slot(b.siteId).set(b.day, {
+      p50Ms: percentile(times, 0.5),
+      p95Ms: percentile(times, 0.95),
+      avgMs: times.length ? times.reduce((a, t) => a + t, 0) / times.length : null,
+      checks: b.count,
+    })
+  }
+
+  const dayKeys: string[] = []
+  for (let i = days - 1; i >= 0; i--) {
+    const d = new Date()
+    d.setUTCDate(d.getUTCDate() - i)
+    dayKeys.push(d.toISOString().slice(0, 10))
+  }
+
+  return listSites()
+    .filter((s) => s.enabled)
+    .map((site) => {
+      const m = bySite.get(site.id)
+      return {
+        siteId: site.id,
+        days: dayKeys.map((date) => {
+          const a = m?.get(date)
+          return { date, p50Ms: a?.p50Ms ?? null, p95Ms: a?.p95Ms ?? null, avgMs: a?.avgMs ?? null, checks: a?.checks ?? 0 }
+        }),
+      }
+    })
 }
 
 /** Trailing median of the last `n` daily p95s — the adaptive response-time baseline (3.3). */
