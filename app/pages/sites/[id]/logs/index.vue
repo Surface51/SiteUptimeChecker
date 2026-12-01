@@ -48,6 +48,12 @@ const { data: statusCodes } = useLogView<{ statusCodes: any[] }>('traffic/status
   statusCodes: [],
 }))
 
+const { data: flow } = useLogView<{ links: { source: string; target: string; value: number }[] }>(
+  'traffic/flow',
+  () => ({ links: [] }),
+)
+const { data: visitorTree } = useLogView<any[]>('visitors/hierarchy', () => [])
+
 const { data: topPaths, pending: pathsPending } = useLogView<{ top: any[] }>(
   () => 'traffic/top?dim=path&limit=15',
   () => ({ top: [] }),
@@ -135,6 +141,23 @@ function csv(path: string) {
         />
       </div>
     </UiCard>
+
+    <div class="grid items-start gap-6 lg:grid-cols-2">
+      <UiCard>
+        <div class="flex flex-col gap-4">
+          <UiSectionHeading as="h3">Traffic flow</UiSectionHeading>
+          <p class="-mt-2 text-xs text-tertiary">Country → human or bot → response status. Hover a node to trace it.</p>
+          <LogsTrafficSankey :links="flow?.links ?? []" />
+        </div>
+      </UiCard>
+      <UiCard>
+        <div class="flex flex-col gap-4">
+          <UiSectionHeading as="h3">Visitor devices</UiSectionHeading>
+          <p class="-mt-2 text-xs text-tertiary">Human traffic: device → OS → browser. Click a device to zoom in.</p>
+          <LogsVisitorSunburst :tree="visitorTree ?? []" />
+        </div>
+      </UiCard>
+    </div>
 
     <div class="grid items-start gap-6 lg:grid-cols-2">
       <LogsDataTable

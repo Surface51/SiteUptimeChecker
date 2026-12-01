@@ -95,6 +95,14 @@ type ChartPalette = {
    * dim → bright so high values always pop against the surface.
    */
   seq: string[]
+  /**
+   * Validated categorical order for many-series charts (≥3 named entities that aren't statuses,
+   * e.g. crawler bands). Checked with the dataviz palette validator against each surface: all
+   * pass lightness/chroma/CVD/normal-vision; light mode warns on surface contrast for four slots,
+   * so charts using these must pair with direct labels or a table. Assign in fixed order; fold
+   * anything past the last slot into a neutral "Other".
+   */
+  categorical: string[]
   /** The card background charts sit on — used to cut gaps between stacked segments. */
   surface: string
   tooltipBg: string
@@ -118,6 +126,7 @@ const LIGHT_PALETTE: ChartPalette = {
   extra2: '#b8b8b8', // gray-300
   logAlt: '#3a6fb5',
   seq: ['#fbe4e2', '#f2a09b', '#e4312b', '#8f1813'],
+  categorical: ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2'],
   surface: '#ffffff',
   tooltipBg: '#ffffff',
   tooltipBorder: '#dcdcdc',
@@ -140,6 +149,7 @@ const DARK_PALETTE: ChartPalette = {
   extra2: '#5c5c5c', // gray-600
   logAlt: '#5f8fd0',
   seq: ['#3b1614', '#86302b', '#f0473f', '#ffb8b3'],
+  categorical: ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b', '#0aac23', '#9887ef'],
   surface: '#0a0a0a',
   tooltipBg: '#0a0a0a',
   tooltipBorder: '#262626',
@@ -147,11 +157,15 @@ const DARK_PALETTE: ChartPalette = {
 
 // Reactive so chart components — which all read these inside computed() — re-render
 // when the theme flips. Mutated in place; never destructure it at a call site.
-export const chartColors = reactive<ChartPalette>({ ...LIGHT_PALETTE, seq: [...LIGHT_PALETTE.seq] })
+export const chartColors = reactive<ChartPalette>({
+  ...LIGHT_PALETTE,
+  seq: [...LIGHT_PALETTE.seq],
+  categorical: [...LIGHT_PALETTE.categorical],
+})
 
 export function setChartMode(mode: 'light' | 'dark') {
   const p = mode === 'dark' ? DARK_PALETTE : LIGHT_PALETTE
-  Object.assign(chartColors, p, { seq: [...p.seq] })
+  Object.assign(chartColors, p, { seq: [...p.seq], categorical: [...p.categorical] })
 }
 
 // The DB stores "YYYY-MM-DD HH:MM:SS" (UTC, no offset) — normalize to a real timestamp.
