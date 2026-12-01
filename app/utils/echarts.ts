@@ -3,12 +3,20 @@ import * as echarts from 'echarts/core'
 import { CanvasRenderer } from 'echarts/renderers'
 import {
   BarChart,
+  BoxplotChart,
+  CustomChart,
+  FunnelChart,
   GaugeChart,
   HeatmapChart,
   LineChart,
+  ParallelChart,
   PieChart,
   RadarChart,
+  SankeyChart,
   ScatterChart,
+  SunburstChart,
+  ThemeRiverChart,
+  TreemapChart,
 } from 'echarts/charts'
 import {
   CalendarComponent,
@@ -17,6 +25,8 @@ import {
   LegendComponent,
   MarkAreaComponent,
   MarkLineComponent,
+  ParallelComponent,
+  SingleAxisComponent,
   TitleComponent,
   TooltipComponent,
   VisualMapComponent,
@@ -32,6 +42,14 @@ echarts.use([
   RadarChart,
   GaugeChart,
   ScatterChart,
+  BoxplotChart,
+  SankeyChart,
+  TreemapChart,
+  SunburstChart,
+  ThemeRiverChart,
+  FunnelChart,
+  ParallelChart,
+  CustomChart,
   GridComponent,
   TooltipComponent,
   LegendComponent,
@@ -40,6 +58,8 @@ echarts.use([
   VisualMapComponent,
   MarkLineComponent,
   MarkAreaComponent,
+  ParallelComponent,
+  SingleAxisComponent,
   TitleComponent,
 ])
 
@@ -200,6 +220,8 @@ function makeTheme(p: ChartPalette) {
     categoryAxis: axis,
     valueAxis: axis,
     timeAxis: axis,
+    singleAxis: axis,
+    parallelAxis: { ...axis, nameTextStyle: { color: p.text, fontSize: 11, fontFamily: FONT } },
     line: { itemStyle: { color: p.accent }, lineStyle: { color: p.accent } },
     color: [p.primary, p.accent, p.extra1, p.extra2, p.up, p.maint],
   }
