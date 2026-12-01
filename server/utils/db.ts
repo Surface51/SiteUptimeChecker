@@ -91,6 +91,7 @@ export function getDb(): Database.Database {
       auth_pass TEXT,
       timeout_ms INTEGER NOT NULL DEFAULT 15000,
       follow_redirects INTEGER NOT NULL DEFAULT 1,
+      fetch_missing_intermediates INTEGER NOT NULL DEFAULT 0,
       accepted_statuses TEXT,
       baseline_mode TEXT NOT NULL DEFAULT 'fixed',
       content_watch INTEGER NOT NULL DEFAULT 0,
@@ -443,6 +444,7 @@ function migrate(db: Database.Database) {
   add(siteCols, 'sites', 'auth_pass', `auth_pass TEXT`)
   add(siteCols, 'sites', 'timeout_ms', `timeout_ms INTEGER NOT NULL DEFAULT 15000`)
   add(siteCols, 'sites', 'follow_redirects', `follow_redirects INTEGER NOT NULL DEFAULT 1`)
+  add(siteCols, 'sites', 'fetch_missing_intermediates', `fetch_missing_intermediates INTEGER NOT NULL DEFAULT 0`)
   add(siteCols, 'sites', 'accepted_statuses', `accepted_statuses TEXT`)
   add(siteCols, 'sites', 'baseline_mode', `baseline_mode TEXT NOT NULL DEFAULT 'fixed'`)
   add(siteCols, 'sites', 'content_watch', `content_watch INTEGER NOT NULL DEFAULT 0`)
@@ -527,6 +529,7 @@ interface SiteRow {
   auth_pass: string | null
   timeout_ms: number
   follow_redirects: number
+  fetch_missing_intermediates: number
   accepted_statuses: string | null
   baseline_mode: string
   content_watch: number
@@ -584,6 +587,7 @@ function mapSite(row: SiteRow): Site {
     hasAuthPass: !!row.auth_pass,
     timeoutMs: row.timeout_ms ?? 15000,
     followRedirects: row.follow_redirects === null ? true : !!row.follow_redirects,
+    fetchMissingIntermediates: !!row.fetch_missing_intermediates,
     acceptedStatuses: row.accepted_statuses,
     contentExpect: row.content_expect,
     contentForbid: row.content_forbid,
@@ -731,6 +735,7 @@ const SITE_SETTINGS_COLUMNS: Record<string, string> = {
   authPass: 'auth_pass',
   timeoutMs: 'timeout_ms',
   followRedirects: 'follow_redirects',
+  fetchMissingIntermediates: 'fetch_missing_intermediates',
   acceptedStatuses: 'accepted_statuses',
   contentExpect: 'content_expect',
   contentForbid: 'content_forbid',
@@ -748,7 +753,8 @@ const SITE_SETTINGS_COLUMNS: Record<string, string> = {
 
 function toSiteDbValue(key: string, value: unknown): unknown {
   if (key === 'requestHeaders' || key === 'notificationOverrides') return value == null ? null : JSON.stringify(value)
-  if (key === 'followRedirects' || key === 'contentWatch' || key === 'seoEnabled') return value ? 1 : 0
+  if (key === 'followRedirects' || key === 'fetchMissingIntermediates' || key === 'contentWatch' || key === 'seoEnabled')
+    return value ? 1 : 0
   return value as string | number | null
 }
 

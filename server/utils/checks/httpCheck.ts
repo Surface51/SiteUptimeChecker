@@ -3,6 +3,7 @@ import https from 'node:https'
 import type { TLSSocket } from 'node:tls'
 import type { RedirectHop } from '#shared/types'
 import { parseAltNames, type SslInfo } from './sslCheck'
+import { hasRootOverride, trustedRootPems, withMissingIntermediates } from './aiaChain'
 
 export interface HttpCheckResult {
   finalUrl: string
@@ -34,6 +35,11 @@ export interface HttpCheckOptions {
   maxRedirects?: number
   /** How many bytes of the final response body to keep and decode. */
   bodyScanBytes?: number
+  /**
+   * Download intermediates the server fails to send (via the leaf's AIA "CA Issuers" URL),
+   * the way browsers do, instead of failing with "unable to verify the first certificate".
+   */
+  fetchMissingIntermediates?: boolean
 }
 
 const DEFAULT_MAX_REDIRECTS = 10
@@ -122,7 +128,7 @@ interface ResolvedOptions {
   scanBytes: number
 }
 
-function requestOnce(url: URL, opts: ResolvedOptions): Promise<HopResult> {
+function requestOnce(url: URL, opts: ResolvedOptions, ca?: string[]): Promise<HopResult> {
   return new Promise((resolve, reject) => {
     const mod = url.protocol === 'http:' ? http : https
     const t0 = performance.now()
@@ -138,6 +144,7 @@ function requestOnce(url: URL, opts: ResolvedOptions): Promise<HopResult> {
         method: opts.method,
         timeout: opts.timeoutMs,
         headers: opts.headers,
+        ...(ca ? { ca } : {}),
       },
       (res) => {
         const timeTtfb = performance.now() - t0
@@ -222,6 +229,13 @@ function requestOnce(url: URL, opts: ResolvedOptions): Promise<HopResult> {
   })
 }
 
+/** One hop, completing a missing intermediate chain via AIA when the site opted in. */
+function requestHop(url: URL, opts: ResolvedOptions, fetchMissingIntermediates: boolean): Promise<HopResult> {
+  if (fetchMissingIntermediates) return withMissingIntermediates(url, opts.timeoutMs, (ca) => requestOnce(url, opts, ca))
+  const baseCa = hasRootOverride() && url.protocol === 'https:' ? trustedRootPems() : undefined
+  return requestOnce(url, opts, baseCa)
+}
+
 export async function httpCheck(startUrl: URL, options: HttpCheckOptions = {}): Promise<HttpCheckResult> {
   const method = (options.method || 'GET').toUpperCase()
   const followRedirects = options.followRedirects !== false
@@ -255,7 +269,7 @@ export async function httpCheck(startUrl: URL, options: HttpCheckOptions = {}): 
   for (let hop = 0; hop <= maxRedirects; hop++) {
     let result: HopResult
     try {
-      result = await requestOnce(currentUrl, resolved)
+      result = await requestHop(currentUrl, resolved, options.fetchMissingIntermediates === true)
     } catch (err: any) {
       return {
         finalUrl: currentUrl.toString(),

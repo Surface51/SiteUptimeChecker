@@ -192,6 +192,17 @@ const hasStoredPass = computed(() => props.site?.hasAuthPass ?? false)
           <input v-model="field('followRedirects').value" type="checkbox" class="h-4 w-4" />
           Follow redirects
         </label>
+        <label class="flex items-start gap-2 text-sm text-secondary">
+          <input v-model="field('fetchMissingIntermediates').value" type="checkbox" class="mt-0.5 h-4 w-4" />
+          <span>
+            Fetch missing intermediate certificates
+            <span class="block text-xs text-tertiary">
+              Like browsers do — for sites whose server omits part of its SSL chain ("unable to verify the first
+              certificate"). Applies to uptime checks, the SEO crawl and subdomain scans. The site's chain is still
+              broken for curl, scripts and API clients.
+            </span>
+          </span>
+        </label>
       </div>
     </details>
 

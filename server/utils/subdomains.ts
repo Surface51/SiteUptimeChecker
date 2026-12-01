@@ -2,6 +2,7 @@ import dns from 'node:dns'
 import type { Site, SubdomainSource } from '#shared/types'
 import { MONITOR_HEADERS } from './checks/httpCheck'
 import { sslCheck } from './checks/sslCheck'
+import { caWithCachedIntermediates, fetchTrusting, withMissingIntermediates } from './checks/aiaChain'
 import { markSubdomainScan, upsertSubdomain } from './db'
 import { SUBDOMAIN_WORDLIST } from './subdomainWordlist'
 
@@ -197,11 +198,14 @@ export interface ProbeTransports {
  * synthetic monitoring on the target side too. Never writes a `checks` row, never opens an
  * incident: the caller persists the result as a status snapshot via `upsertSubdomain`.
  */
-export async function probeSubdomain(hostname: string, transports: ProbeTransports = {}): Promise<SubdomainProbe> {
+export async function probeSubdomain(
+  hostname: string,
+  transports: ProbeTransports = {},
+  opts: { fetchMissingIntermediates?: boolean } = {},
+): Promise<SubdomainProbe> {
   const resolve4 = transports.resolve4 ?? dnsPromises.resolve4
   const resolve6 = transports.resolve6 ?? dnsPromises.resolve6
   const resolveCname = transports.resolveCname ?? dnsPromises.resolveCname
-  const fetchFn = transports.fetchFn ?? fetch
   const sslCheckFn = transports.sslCheck ?? sslCheck
 
   const [a, aaaa, cnameResult] = await Promise.allSettled([resolve4(hostname), resolve6(hostname), resolveCname(hostname)])
@@ -239,12 +243,13 @@ export async function probeSubdomain(hostname: string, transports: ProbeTranspor
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), PROBE_TIMEOUT_MS)
   try {
-    const res = await fetchFn(`https://${hostname}/`, {
-      method: 'GET',
-      redirect: 'manual',
-      headers: MONITOR_HEADERS,
-      signal: controller.signal,
-    })
+    const url = `https://${hostname}/`
+    const init = { method: 'GET', headers: MONITOR_HEADERS, signal: controller.signal }
+    const res = transports.fetchFn
+      ? await transports.fetchFn(url, { ...init, redirect: 'manual' })
+      : opts.fetchMissingIntermediates
+        ? await withMissingIntermediates(new URL(url), PROBE_TIMEOUT_MS, (ca) => fetchTrusting(url, init, ca))
+        : await fetchTrusting(url, init, undefined)
     httpStatus = res.status
     finalUrl = res.url || `https://${hostname}/`
     timeTotal = performance.now() - t0
@@ -254,7 +259,8 @@ export async function probeSubdomain(hostname: string, transports: ProbeTranspor
     clearTimeout(timer)
   }
 
-  const ssl = await sslCheckFn(hostname).catch(() => null)
+  const ca = opts.fetchMissingIntermediates ? caWithCachedIntermediates(`${hostname}:443`) : undefined
+  const ssl = await sslCheckFn(hostname, 443, ca).catch(() => null)
 
   return {
     hostname,
@@ -298,7 +304,7 @@ export async function runSubdomainScan(site: Site): Promise<void> {
     const batch = candidates.slice(i, i + CONCURRENCY)
     await Promise.all(
       batch.map(async ([hostname, sources]) => {
-        const probe = await probeSubdomain(hostname)
+        const probe = await probeSubdomain(hostname, {}, { fetchMissingIntermediates: site.fetchMissingIntermediates })
         upsertSubdomain({
           siteId: site.id,
           hostname,

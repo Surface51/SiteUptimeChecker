@@ -20,6 +20,7 @@ import { httpCheck } from './httpCheck'
 import { evaluateSecurityHeaders } from './securityHeaders'
 import { evaluateSeoGuards } from '../seo/guards'
 import { sslCheck } from './sslCheck'
+import { caWithCachedIntermediates } from './aiaChain'
 
 // Adaptive baseline: flag once a response is this many times the trailing-median p95, but never
 // below the floor (so a 40ms site doesn't alert on a 90ms blip).
@@ -58,6 +59,7 @@ export async function runCheck(site: Site): Promise<CheckRow> {
     authPass: secrets.authPass,
     timeoutMs: site.timeoutMs,
     followRedirects: site.followRedirects,
+    fetchMissingIntermediates: site.fetchMissingIntermediates,
     bodyScanBytes: scanBytes,
   })
 
@@ -69,7 +71,10 @@ export async function runCheck(site: Site): Promise<CheckRow> {
     } catch {
       // keep startUrl hostname
     }
-    ssl = await sslCheck(finalHost)
+    // The HTTP probe reuses keep-alive sockets (no fresh handshake → no cert info); judge validity
+    // with the same AIA-completed chain it used, so an opted-in site doesn't flip to "SSL invalid".
+    const ca = site.fetchMissingIntermediates ? caWithCachedIntermediates(`${finalHost}:443`) : undefined
+    ssl = await sslCheck(finalHost, 443, ca)
   }
 
   const dnsResult = await dnsCheck(startUrl.hostname)

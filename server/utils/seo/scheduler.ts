@@ -71,6 +71,7 @@ async function runCrawl(site: Site, job: SeoCrawlJob, crawlOpts: CrawlOptions = 
   const crawl = insertSeoCrawl(site.id)
   try {
     const result = await crawlSite(site.url, {
+      fetchMissingIntermediates: site.fetchMissingIntermediates,
       ...crawlOpts,
       onProgress: (n) => {
         job.pagesCrawled = n

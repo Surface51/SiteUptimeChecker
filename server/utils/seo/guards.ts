@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import type { NotificationContext, SeoAlertRule, SeoState, Site } from '#shared/types'
 import { claimAlert } from '../alertState'
 import { getSeoState, insertNotification, upsertSeoState, type SeoStatePatch } from '../db'
-import { defaultSeoFetch, fetchFollowing, type SeoFetch } from './fetch'
+import { createSeoFetch, fetchFollowing, type SeoFetch } from './fetch'
 import { blocksRoot, combineRobots, extractHead, hasNoindex, headerRobots, parseRobots } from './parse'
 
 // Cheap indexability guards run after every uptime check, alerting only on *transitions* — a site
@@ -161,7 +161,7 @@ export async function evaluateSeoGuards(
   const now = deps.now ?? Date.now()
   const lastRobots = prev?.robotsCheckedAt ? Date.parse(`${prev.robotsCheckedAt.replace(' ', 'T')}Z`) : 0
   if (now - lastRobots >= ROBOTS_REFRESH_MS) {
-    const robots = await fetchRobots(http.finalUrl, deps.fetch ?? defaultSeoFetch, deps.retryMs ?? ROBOTS_RETRY_MS)
+    const robots = await fetchRobots(http.finalUrl, deps.fetch ?? createSeoFetch({ fetchMissingIntermediates: site.fetchMissingIntermediates }), deps.retryMs ?? ROBOTS_RETRY_MS)
     alerts.push(...diffRobots(prev, robots))
     Object.assign(patch, {
       robotsStatus: robots.status,

@@ -21,6 +21,7 @@ export interface SiteSettingsPayload {
   clearAuthPass: boolean
   timeoutMs: number
   followRedirects: boolean
+  fetchMissingIntermediates: boolean
   contentExpect: string
   contentForbid: string
   contentRegex: string
@@ -53,6 +54,7 @@ export function emptySiteSettings(): SiteSettingsPayload {
     clearAuthPass: false,
     timeoutMs: 15000,
     followRedirects: true,
+    fetchMissingIntermediates: false,
     contentExpect: '',
     contentForbid: '',
     contentRegex: '',
@@ -86,6 +88,7 @@ export function siteSettingsFromSite(site: SiteSummary): SiteSettingsPayload {
     clearAuthPass: false,
     timeoutMs: site.timeoutMs,
     followRedirects: site.followRedirects,
+    fetchMissingIntermediates: site.fetchMissingIntermediates,
     contentExpect: site.contentExpect ?? '',
     contentForbid: site.contentForbid ?? '',
     contentRegex: site.contentRegex ?? '',
@@ -116,6 +119,7 @@ export function siteSettingsToBody(p: SiteSettingsPayload, opts: { includeUrl?: 
     authUser: p.authUser.trim() || null,
     timeoutMs: p.timeoutMs,
     followRedirects: p.followRedirects,
+    fetchMissingIntermediates: p.fetchMissingIntermediates,
     contentExpect: p.contentExpect.trim() || null,
     contentForbid: p.contentForbid.trim() || null,
     contentRegex: p.contentRegex.trim() || null,

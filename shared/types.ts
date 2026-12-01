@@ -124,6 +124,8 @@ export interface Site {
   hasAuthPass: boolean
   timeoutMs: number
   followRedirects: boolean
+  /** Download intermediates the server omits (AIA chasing, like browsers) instead of failing TLS verification. */
+  fetchMissingIntermediates: boolean
   /** Accepted-status expression, e.g. "200", "200,204", "200-299", "2xx,3xx". Null = default heuristic. */
   acceptedStatuses: string | null
 

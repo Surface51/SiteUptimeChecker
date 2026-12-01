@@ -1,5 +1,5 @@
 import type { SeoIssue, SeoPage } from '#shared/types'
-import { defaultSeoFetch, fetchFollowing, type SeoFetch } from './fetch'
+import { createSeoFetch, fetchFollowing, type SeoFetch } from './fetch'
 import {
   combineRobots,
   extractHead,
@@ -56,6 +56,8 @@ export interface CrawlResult {
 
 export interface CrawlOptions {
   fetch?: SeoFetch
+  /** Used when `fetch` isn't given: complete chains for servers that omit their intermediate cert. */
+  fetchMissingIntermediates?: boolean
   maxPages?: number
   concurrency?: number
   /** Pause each worker takes between requests, to stay polite. */
@@ -150,7 +152,7 @@ function emptyPage(url: string, depth: number, inSitemap: boolean): CrawledPage 
  * chains and loops are visible; off-host targets are never fetched.
  */
 export async function crawlSite(siteUrl: string, opts: CrawlOptions = {}): Promise<CrawlResult> {
-  const fetchFn = opts.fetch ?? defaultSeoFetch
+  const fetchFn = opts.fetch ?? createSeoFetch({ fetchMissingIntermediates: opts.fetchMissingIntermediates })
   const maxPages = opts.maxPages ?? envInt('UPTIME_SEO_MAX_PAGES', 500)
   const concurrency = opts.concurrency ?? 4
   const delayMs = opts.delayMs ?? 250

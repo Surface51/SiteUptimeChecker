@@ -26,6 +26,7 @@ export interface SiteSettings {
   authPass?: string | null
   timeoutMs: number
   followRedirects: boolean
+  fetchMissingIntermediates: boolean
   acceptedStatuses: string | null
   contentExpect: string | null
   contentForbid: string | null
@@ -167,6 +168,7 @@ export function parseSiteSettings(body: Record<string, unknown>, opts: { partial
     out.timeoutMs = n
   }
   if (want('followRedirects')) out.followRedirects = b.followRedirects === undefined ? true : !!b.followRedirects
+  if (want('fetchMissingIntermediates')) out.fetchMissingIntermediates = !!b.fetchMissingIntermediates
   if (want('acceptedStatuses')) {
     const s = trimOrNull(b.acceptedStatuses)
     if (s) assertAcceptedStatusesShape(s)

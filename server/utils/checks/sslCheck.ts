@@ -25,11 +25,12 @@ export function parseAltNames(subjectaltname: string | undefined): string[] {
     .filter((name) => name.length > 0 && !name.startsWith('*.'))
 }
 
-export function sslCheck(hostname: string, port = 443): Promise<SslInfo | null> {
+/** `ca` overrides the trust store used to judge validity (e.g. roots plus AIA-fetched intermediates). */
+export function sslCheck(hostname: string, port = 443, ca?: string[]): Promise<SslInfo | null> {
   return new Promise((resolve) => {
     let settled = false
     const socket = tls.connect(
-      { host: hostname, port, servername: hostname, rejectUnauthorized: false, timeout: 10_000 },
+      { host: hostname, port, servername: hostname, rejectUnauthorized: false, timeout: 10_000, ...(ca ? { ca } : {}) },
       () => {
         const cert = socket.getPeerCertificate(true)
         if (!cert || !cert.valid_to) {

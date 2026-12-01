@@ -1,3 +1,4 @@
+import { fetchTrusting, withMissingIntermediates } from '../checks/aiaChain'
 import { MONITOR_HEADERS } from '../checks/httpCheck'
 
 export interface SeoFetchResult {
@@ -41,18 +42,25 @@ async function readCapped(res: Response): Promise<Buffer | null> {
 /**
  * One request, redirects *not* followed — the crawler records each hop as its own page so it can
  * see chains and loops. Sent with the monitor's identifying headers so it allow-lists the same way
- * uptime checks do.
+ * uptime checks do. With `fetchMissingIntermediates`, a server that omits its intermediate
+ * certificate is handled the way browsers handle it (see checks/aiaChain.ts).
  */
-export const defaultSeoFetch: SeoFetch = async (url) => {
+export function createSeoFetch(opts: { fetchMissingIntermediates?: boolean } = {}): SeoFetch {
+  return (url) => seoFetch(url, opts.fetchMissingIntermediates === true)
+}
+
+async function seoFetch(url: string, fetchMissingIntermediates: boolean): Promise<SeoFetchResult> {
   const started = Date.now()
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS)
+  const init = {
+    headers: { ...MONITOR_HEADERS, Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' },
+    signal: controller.signal,
+  }
   try {
-    const res = await fetch(url, {
-      headers: { ...MONITOR_HEADERS, Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' },
-      redirect: 'manual',
-      signal: controller.signal,
-    })
+    const res = fetchMissingIntermediates
+      ? await withMissingIntermediates(new URL(url), TIMEOUT_MS, (ca) => fetchTrusting(url, init, ca))
+      : await fetchTrusting(url, init, undefined)
     const headers: Record<string, string> = {}
     res.headers.forEach((v, k) => {
       headers[k.toLowerCase()] = v
