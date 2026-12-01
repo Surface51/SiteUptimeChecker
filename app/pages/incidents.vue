@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { IncidentListRow, IncidentTotals } from '#shared/types'
+import type { IncidentListRow, IncidentTimeline, IncidentTotals } from '#shared/types'
 
 useHead({ title: 'Incidents — Site Uptime' })
 
@@ -49,6 +49,16 @@ const { data: totals, refresh: refreshTotals } = useFetch<IncidentTotals>('/api/
   default: () => ({ count: 0, openCount: 0, mttrSeconds: null, totalDownSeconds: 0 }),
 })
 
+const TIMELINE_OPTIONS = [
+  { label: '7d', value: 7 },
+  { label: '30d', value: 30 },
+  { label: '90d', value: 90 },
+]
+const timelineDays = ref(30)
+const { data: timeline, refresh: refreshTimeline } = useFetch<IncidentTimeline>('/api/incidents/timeline', {
+  query: computed(() => ({ ...filterQuery.value, days: timelineDays.value })),
+})
+
 // Accumulates pages as "Load more" advances the offset; see the notifications page for why
 // `immediate` matters and why the list resets only when the filters (not the offset) change.
 const rows = ref<IncidentListRow[]>([])
@@ -71,13 +81,16 @@ function loadMore() {
 
 async function reload() {
   offset.value = 0
-  await Promise.all([refresh(), refreshTotals()])
+  await Promise.all([refresh(), refreshTotals(), refreshTimeline()])
 }
 
 // Polling only refreshes the first page; later pages stay as loaded.
 usePoll(() => {
   if (offset.value === 0) reload()
-  else refreshTotals()
+  else {
+    refreshTotals()
+    refreshTimeline()
+  }
 })
 
 function formatDuration(seconds: number | null) {
@@ -130,6 +143,16 @@ function formatDuration(seconds: number | null) {
       <UiStatBlock label="MTTR" :value="formatDuration(totals?.mttrSeconds ?? null)" />
       <UiStatBlock label="Total downtime" :value="formatDuration(totals?.totalDownSeconds ?? 0)" />
     </div>
+
+    <UiCard v-if="timeline">
+      <UiSectionHeading as="h3" class="mb-4">
+        Timeline
+        <template #actions>
+          <UiSegmentedControl v-model="timelineDays" :options="TIMELINE_OPTIONS" />
+        </template>
+      </UiSectionHeading>
+      <IncidentGantt :timeline="timeline" />
+    </UiCard>
 
     <UiCard v-if="rows.some((i) => i.endedAt !== null)">
       <UiSectionHeading as="h3" class="mb-4">Incident duration (MTTR trend)</UiSectionHeading>

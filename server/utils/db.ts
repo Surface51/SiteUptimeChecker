@@ -20,6 +20,7 @@ import type {
   DnsRecords,
   DnsRecordSet,
   IncidentListRow,
+  IncidentTimeline,
   IncidentRow,
   IncidentTotals,
   LighthouseFormFactor,
@@ -1536,6 +1537,74 @@ function buildIncidentWhere(filter: Omit<IncidentFilter, 'limit' | 'offset'>): {
   }
 
   return { clause: conditions.length ? `WHERE ${conditions.join(' AND ')}` : '', params }
+}
+
+/**
+ * Every incident (matching the list filters) and maintenance window that overlaps the last `days`
+ * days, for the incidents page timeline. Unpaginated by design — a Gantt view needs every span in
+ * the window — but bounded by the window and capped at `cap` incidents as a safety valve.
+ */
+export function getIncidentTimeline(
+  filter: Omit<IncidentFilter, 'limit' | 'offset'>,
+  days: number,
+  cap = 2000,
+): IncidentTimeline {
+  const since = `-${days} days`
+  const { clause, params } = buildIncidentWhere(filter)
+  const overlap = `COALESCE(i.ended_at, datetime('now')) >= datetime('now', ?)`
+  const where = clause ? `${clause} AND ${overlap}` : `WHERE ${overlap}`
+  const rows = getDb()
+    .prepare(
+      `SELECT i.*, s.name AS site_name, s.url AS site_url, s.log_slug AS log_slug
+       FROM incidents i JOIN sites s ON s.id = i.site_id
+       ${where}
+       ORDER BY i.started_at DESC LIMIT ?`,
+    )
+    .all(...params, since, cap) as (IncidentDbRow & { site_name: string | null; site_url: string; log_slug: string | null })[]
+
+  const maint = getDb()
+    .prepare(
+      `SELECT m.*, s.name AS site_name, s.url AS site_url
+       FROM maintenance_windows m JOIN sites s ON s.id = m.site_id
+       -- Stored as ISO-8601 ("…T…Z"), unlike the incident columns — compare as julian days.
+       WHERE julianday(m.ends_at) >= julianday('now', ?) AND julianday(m.starts_at) <= julianday('now')
+       ${filter.siteId !== undefined ? 'AND m.site_id = ?' : ''}
+       ORDER BY m.starts_at`,
+    )
+    .all(since, ...(filter.siteId !== undefined ? [filter.siteId] : [])) as {
+    id: number
+    site_id: number
+    starts_at: string
+    ends_at: string
+    reason: string | null
+    site_name: string | null
+    site_url: string
+  }[]
+
+  const { from, to } = getDb().prepare(`SELECT datetime('now', ?) AS "from", datetime('now') AS "to"`).get(since) as {
+    from: string
+    to: string
+  }
+
+  return {
+    from,
+    to,
+    incidents: rows.map((row) => ({
+      ...mapIncident(row),
+      siteName: row.site_name,
+      siteUrl: row.site_url,
+      logSlug: row.log_slug,
+    })),
+    maintenance: maint.map((m) => ({
+      id: m.id,
+      siteId: m.site_id,
+      startsAt: m.starts_at,
+      endsAt: m.ends_at,
+      reason: m.reason,
+      siteName: m.site_name,
+      siteUrl: m.site_url,
+    })),
+  }
 }
 
 export function listAllIncidents(filter: IncidentFilter): IncidentListRow[] {

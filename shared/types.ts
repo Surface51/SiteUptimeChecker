@@ -255,6 +255,14 @@ export interface IncidentTotals {
   totalDownSeconds: number
 }
 
+/** Incident and maintenance spans overlapping a time window, for the fleet incident timeline. */
+export interface IncidentTimeline {
+  from: string
+  to: string
+  incidents: IncidentListRow[]
+  maintenance: (MaintenanceWindowRow & { siteName: string | null; siteUrl: string })[]
+}
+
 export interface MaintenanceWindowRow {
   id: number
   siteId: number
