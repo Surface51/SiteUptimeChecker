@@ -163,6 +163,7 @@ watch([selectedIds, selectedHours], loadComparison, { immediate: true, deep: tru
 
       <CompareResponseChart :rows="compareData" />
       <CompareLatencyBoxplot :rows="compareData" />
+      <CompareParallel :rows="compareData" />
 
       <CompareLighthouseRadar :rows="compareData" />
     </template>
