@@ -3,6 +3,7 @@ import { insertNotification, listSites } from '../db'
 import { claimAlert as claimAlertShared } from '../alertState'
 import { rangeParams, serverIdsClause, resolveLogServers, type LogScope } from './apiHelpers'
 import { queryLogs } from './logDb'
+import { secretPathWhereClause } from './security'
 
 // How long a given alert stays quiet after firing. An ongoing incident produces the same signal
 // on every ingest run; without this the notification bell would fill up with duplicates of one
@@ -19,9 +20,14 @@ const MIN_5XX = 20
 const MIN_FATALS = 10
 const SPIKE_FACTOR = 3
 
+// An exposed file is a standing condition rather than an event: once a week is enough to keep
+// it on the radar until fixed. Tiny bodies ("OK", an empty JSON object) are a stub, not a leak.
+const EXPOSED_COOLDOWN_HOURS = 24 * 7
+const MIN_EXPOSED_BYTES = 64
+
 /** True when this alert hasn't fired within the cooldown, recording the firing if so. */
-function claimAlert(siteId: number, type: NotificationType, fingerprint = ''): boolean {
-  return claimAlertShared(siteId, type, fingerprint, COOLDOWN_HOURS)
+function claimAlert(siteId: number, type: NotificationType, fingerprint = '', cooldownHours = COOLDOWN_HOURS): boolean {
+  return claimAlertShared(siteId, type, fingerprint, cooldownHours)
 }
 
 function scopeFor(serverIds: number[], hoursAgo: number, untilHoursAgo = 0): LogScope {
@@ -105,28 +111,44 @@ async function checkSite(siteId: number, slug: string, label: string): Promise<v
     })
   }
 
-  // Newly-appearing scanners: addresses generating a burst of 404s in the last hour. Keyed by
-  // address so each new offender is reported once and an ongoing one stays quiet.
-  const offenders = await queryLogs(
-    `SELECT client_ip, count(*) AS hits
-     FROM access_log
-     WHERE server_id IN ${serverIdsClause(serverIds)} AND ts BETWEEN $from AND $to AND status = 404
-     GROUP BY client_ip
-     HAVING count(*) >= 100
+  // Exposed files: a secret-looking path (.env, .git/, keys…) answered with a real 2xx body.
+  // This replaced an alert on 404 bursts per address, which fired on internet background noise
+  // (every site is probed all day, and a 404 means the probe failed) plus Outlook autodiscover,
+  // crawlers and localhost — none of it actionable. Probing still shows on the Security log page.
+  //
+  // Catch-all routes (an SPA or framework returning the same page for any URL) would otherwise
+  // trip this on every probe, so a response size seen across several distinct secret paths is
+  // treated as that fallback page and ignored. Keyed by path, so each exposed file is reported
+  // once and re-reported only while it stays exposed past the cooldown.
+  const exposed = await queryLogs(
+    `WITH hits AS (
+       SELECT regexp_replace(path, '\\?.*', '') AS p, bytes, client_ip
+       FROM access_log
+       WHERE server_id IN ${serverIdsClause(serverIds)} AND ts BETWEEN $from AND $to
+         AND status BETWEEN 200 AND 299 AND bytes >= ${MIN_EXPOSED_BYTES} AND ${secretPathWhereClause()}
+     ),
+     fallback AS (SELECT bytes FROM hits GROUP BY bytes HAVING count(DISTINCT p) >= 3)
+     SELECT p AS path, count(*) AS hits, max(bytes) AS bytes, count(DISTINCT client_ip) AS ips,
+            mode(client_ip) AS top_ip
+     FROM hits
+     WHERE bytes NOT IN (SELECT bytes FROM fallback)
+     GROUP BY p
      ORDER BY hits DESC
      LIMIT 3`,
     rangeParams(recent),
   )
 
-  for (const row of offenders) {
-    const ip = String(row.client_ip)
-    if (!claimAlert(siteId, 'log_threat_ip', ip)) continue
+  for (const row of exposed) {
+    const path = String(row.path)
+    if (!claimAlert(siteId, 'log_threat_ip', path, EXPOSED_COOLDOWN_HOURS)) continue
     const hits = Number(row.hits)
+    const ips = Number(row.ips)
+    const bytes = Number(row.bytes)
     insertNotification({
       siteId,
       type: 'log_threat_ip',
-      message: `${ip} hit ${label} with ${hits.toLocaleString()} not-found requests in the last hour.`,
-      context: { kind: 'threat_ip', logSlug: slug, ip, hits, window },
+      message: `${label} served ${path} (${bytes.toLocaleString()} bytes) to ${ips.toLocaleString()} address${ips === 1 ? '' : 'es'} in the last hour. It may be exposing secrets.`,
+      context: { kind: 'threat_ip', logSlug: slug, ip: String(row.top_ip), hits, path, bytes, window },
     })
   }
 }

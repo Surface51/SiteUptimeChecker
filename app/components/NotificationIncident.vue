@@ -203,7 +203,10 @@ const securityHref = computed(() =>
         <div class="flex flex-col gap-4">
           <UiSectionHeading as="h3">Incident window</UiSectionHeading>
           <div class="grid grid-cols-2 gap-6 sm:grid-cols-4">
-            <UiStatBlock :value="formatExact(ipCtx.hits)" label="Not-found requests" />
+            <UiStatBlock
+              :value="formatExact(ipCtx.hits)"
+              :label="ipCtx.path ? 'Successful fetches' : 'Not-found requests'"
+            />
             <UiStatBlock
               :value="formatExact(Number(data.ipEvidence?.profile?.request_count ?? ipCtx.hits))"
               label="Total requests"
@@ -211,6 +214,10 @@ const securityHref = computed(() =>
             <UiStatBlock :value="formatExact(Number(data.ipEvidence?.profile?.distinct_paths ?? 0))" label="Distinct paths" />
             <UiStatBlock :value="String(data.ipEvidence?.profile?.country ?? '—')" label="Country" />
           </div>
+          <p v-if="ipCtx.path" class="text-sm text-secondary">
+            <span class="font-mono">{{ ipCtx.path }}</span> returned
+            {{ formatExact(ipCtx.bytes ?? 0) }} bytes. The address below fetched it most.
+          </p>
           <p class="text-xs text-tertiary">Window: {{ formatWindow(ipCtx.window) }}</p>
         </div>
       </UiCard>

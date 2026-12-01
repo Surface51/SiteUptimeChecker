@@ -69,7 +69,7 @@ export const notificationTypeLabel: Record<NotificationType, string> = {
   flapping: 'Flapping',
   log_5xx_spike: 'Error spike',
   log_php_fatal: 'PHP fatals',
-  log_threat_ip: 'Suspicious IP',
+  log_threat_ip: 'Exposed file',
 }
 
 /** Options for the type filter on the notifications page — derived from the label map above so a

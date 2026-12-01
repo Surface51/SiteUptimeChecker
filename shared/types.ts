@@ -386,8 +386,18 @@ export interface NotificationWindow {
  * alert (see the producer noted on each): `null` on older rows inserted before this existed.
  */
 export type NotificationContext =
-  // server/utils/logs/alerts.ts — a single address generating a burst of not-found requests.
-  | { kind: 'threat_ip'; logSlug: string; ip: string; hits: number; window: NotificationWindow }
+  // server/utils/logs/alerts.ts — a secret-looking file served with a real body. `path`/`bytes`
+  // are set on these; rows without them predate it and record one address's burst of 404s.
+  // `ip` is the address that fetched it most, `hits` the successful fetches (or the 404 count).
+  | {
+      kind: 'threat_ip'
+      logSlug: string
+      ip: string
+      hits: number
+      path?: string
+      bytes?: number
+      window: NotificationWindow
+    }
   // server/utils/logs/alerts.ts — a spike in 5xx responses or PHP fatals vs. the recent baseline.
   | {
       kind: 'log_spike'
