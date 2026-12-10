@@ -1,8 +1,10 @@
+import { copyFileSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { chromium, type Browser, type Page } from 'playwright'
 import type { Site } from '#shared/types'
-import { getScreenshotsDir, touchSiteScreenshot } from './db'
+import { getScreenshotsDir, markContentSnapshotScreens, touchSiteScreenshot } from './db'
 import { MONITOR_HEADERS } from './checks/httpCheck'
+import { contentScreenshotFile } from './contentScreenshots'
 
 const VIEWPORT = { width: 1280, height: 800 }
 const NAV_TIMEOUT_MS = 20_000
@@ -92,7 +94,7 @@ async function waitForChallenge(page: Page): Promise<boolean> {
   return true
 }
 
-async function doCapture(siteId: number, url: string) {
+async function doCapture(siteId: number, url: string, outFile?: string) {
   const browser = await getBrowser()
   // Identify as the monitor (same UA / X-Uptime-Monitor token as the check probes) so a
   // Cloudflare or WAF allow-list written for the probes matches the screenshot browser too —
@@ -119,9 +121,8 @@ async function doCapture(siteId: number, url: string) {
       // Keep the previous good screenshot rather than replacing it with a verification page.
       throw new Error(`Cloudflare challenge did not clear within ${CHALLENGE_TIMEOUT_MS / 1000}s for ${url}`)
     }
-    const path = join(getScreenshotsDir(), `${siteId}.png`)
-    await page.screenshot({ path })
-    touchSiteScreenshot(siteId)
+    await page.screenshot({ path: join(getScreenshotsDir(), outFile ?? `${siteId}.png`) })
+    if (!outFile) touchSiteScreenshot(siteId)
   } finally {
     await context.close()
   }
@@ -131,4 +132,26 @@ export function shouldRefreshScreenshot(site: Site): boolean {
   if (!site.screenshotUpdatedAt) return true
   const updatedAt = new Date(`${site.screenshotUpdatedAt.replace(' ', 'T')}Z`)
   return Date.now() - updatedAt.getTime() > SCREENSHOT_REFRESH_MS
+}
+
+// ---------- content-change before/after ----------
+
+/**
+ * Pins the screenshots for a content_changed alert. "Before" is the site's latest periodic
+ * capture (at most SCREENSHOT_REFRESH_MS old), copied now so the next refresh can't overwrite
+ * it; "after" is a fresh capture queued behind any others. Never throws.
+ */
+export function captureContentChange(siteId: number, url: string, notificationId: number): void {
+  const dir = getScreenshotsDir()
+  const current = join(dir, `${siteId}.png`)
+  try {
+    if (existsSync(current)) copyFileSync(current, join(dir, contentScreenshotFile(notificationId, 'before')))
+  } catch (err) {
+    console.error(`[screenshot] could not pin "before" for notification ${notificationId}:`, err)
+  }
+  const task = captureQueue
+    .then(() => doCapture(siteId, url, contentScreenshotFile(notificationId, 'after')))
+    .then(() => markContentSnapshotScreens(notificationId))
+    .catch((err) => console.error(`[screenshot] "after" capture failed for notification ${notificationId}: ${err?.message || err}`))
+  captureQueue = task
 }

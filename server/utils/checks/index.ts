@@ -5,15 +5,18 @@ import {
   getResponseBaselineMs,
   getSiteSecrets,
   insertCheck,
+  insertContentSnapshot,
   insertNotification,
   isInMaintenance,
   openIncident,
   setSiteBodyChunks,
+  setSiteBodySnapshot,
 } from '../db'
+import { captureContentChange } from '../screenshot'
 import { detectAndNotify } from '../notifications'
 import { claimAlert } from '../alertState'
 import { evaluateAssertions, hasAnyAssertion, type AssertionConfig } from './assertions'
-import { bodyHashOf, chunkHashes, compareChunks } from './contentDiff'
+import { bodyHashOf, chunkHashes, compareChunks, htmlForDiff } from './contentDiff'
 import { determineStatus } from './status'
 import { dnsCheck } from './dnsCheck'
 import { httpCheck } from './httpCheck'
@@ -150,7 +153,7 @@ export async function runCheck(site: Site): Promise<CheckRow> {
     )
 
     if (site.contentWatch && httpResult.bodyText) {
-      evaluateContentWatch(site, httpResult.bodyText, secrets.bodyChunks)
+      evaluateContentWatch(site, httpResult.bodyText, secrets, { before: previous?.id ?? null, after: check.id })
     }
   }
 
@@ -162,24 +165,44 @@ export async function runCheck(site: Site): Promise<CheckRow> {
  * differing-chunk ratio clears the site's sensitivity. The reference is (re)seeded on the first
  * check and after any accepted change, so one defacement alerts once rather than every probe.
  */
-function evaluateContentWatch(site: Site, body: string, reference: string[] | null): void {
+function evaluateContentWatch(
+  site: Site,
+  body: string,
+  reference: { bodyChunks: string[] | null; bodySnapshot: string | null },
+  checkIds: { before: number | null; after: number },
+): void {
   const current = chunkHashes(body)
-  if (!reference || reference.length === 0) {
-    setSiteBodyChunks(site.id, current)
+  if (!reference.bodyChunks || reference.bodyChunks.length === 0) {
+    setSiteBodyChunks(site.id, current, htmlForDiff(body))
     return
   }
-  const change = compareChunks(reference, current)
+  const change = compareChunks(reference.bodyChunks, current)
   if (change.percent >= site.contentWatchSensitivity) {
     const label = site.name || site.url
     const bodyHash = bodyHashOf(body)
+    const snapshot = htmlForDiff(body)
     if (claimAlert(site.id, 'content_changed', bodyHash, 24)) {
-      insertNotification({
+      const notificationId = insertNotification({
         siteId: site.id,
         type: 'content_changed',
         message: `${label} page content changed by ~${change.percent}% since the last snapshot.`,
         context: { kind: 'content', percent: change.percent, bodyHash },
       })
+      if (notificationId !== null) {
+        insertContentSnapshot({
+          notificationId,
+          siteId: site.id,
+          beforeHtml: reference.bodySnapshot,
+          afterHtml: snapshot,
+          beforeCheckId: checkIds.before,
+          afterCheckId: checkIds.after,
+        })
+        captureContentChange(site.id, site.url, notificationId)
+      }
     }
-    setSiteBodyChunks(site.id, current)
+    setSiteBodyChunks(site.id, current, snapshot)
+  } else if (!reference.bodySnapshot) {
+    // A reference seeded before snapshots were kept: give the next alert a "before" to diff against.
+    setSiteBodySnapshot(site.id, htmlForDiff(body))
   }
 }

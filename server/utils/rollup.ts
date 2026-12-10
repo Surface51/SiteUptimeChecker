@@ -1,4 +1,5 @@
-import { getDb, listSites } from './db'
+import { getDb, listSites, pruneContentSnapshots } from './db'
+import { removeContentScreenshots } from './contentScreenshots'
 
 /**
  * Daily uptime rollups. Raw `checks` rows are kept for ~30 days; everything that needs a longer
@@ -10,6 +11,8 @@ import { getDb, listSites } from './db'
  */
 
 const DAY_MS = 24 * 60 * 60 * 1000
+// Content-change diffs and their screenshots outlive raw checks, but not forever.
+const CONTENT_SNAPSHOT_RETENTION_DAYS = 90
 const CHECK_RETENTION_DAYS = 30
 const ROLLUP_RETENTION_DAYS = Number(process.env.UPTIME_ROLLUP_RETENTION_DAYS ?? 730)
 
@@ -163,6 +166,7 @@ export function pruneOldData(): void {
   const db = getDb()
   db.prepare(`DELETE FROM checks WHERE checked_at < datetime('now', ?)`).run(`-${CHECK_RETENTION_DAYS} days`)
   db.prepare(`DELETE FROM daily_uptime WHERE day < date('now', ?)`).run(`-${ROLLUP_RETENTION_DAYS} days`)
+  removeContentScreenshots(pruneContentSnapshots(CONTENT_SNAPSHOT_RETENTION_DAYS))
 }
 
 let midnightTimer: NodeJS.Timeout | null = null

@@ -63,8 +63,8 @@ describe('site overrides', () => {
 
   it('skips storing a notification of an overridden-off type', () => {
     const site = makeSite({ notificationOverrides: { types: { content_changed: 'off' } } })
-    expect(insertNotification({ siteId: site.id, type: 'content_changed', message: 'x' })).toBe(false)
-    expect(insertNotification({ siteId: site.id, type: 'ssl_expiring', message: 'y' })).toBe(true)
+    expect(insertNotification({ siteId: site.id, type: 'content_changed', message: 'x' })).toBeNull()
+    expect(insertNotification({ siteId: site.id, type: 'ssl_expiring', message: 'y' })).toEqual(expect.any(Number))
     expect(listNotifications({ limit: 10 }).map((n) => n.type)).toEqual(['ssl_expiring'])
   })
 })

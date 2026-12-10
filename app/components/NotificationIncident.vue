@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import type { NotificationRow } from '#shared/types'
+import type { ContentEvidence, NotificationRow } from '#shared/types'
 import { chartColors, logSeriesPalette, type EChartsOption } from '~/utils/echarts'
-import { formatCount, formatExact, formatLogTime, logTimeMs } from '~/utils/logFormat'
+import { formatBytes, formatCount, formatExact, formatLogTime, logTimeMs } from '~/utils/logFormat'
 
 interface IncidentResponse {
   notification: NotificationRow
@@ -19,9 +19,11 @@ interface IncidentResponse {
     fpmEvents: Record<string, unknown>[]
     topIps: Record<string, unknown>[]
   } | null
+  contentEvidence: ContentEvidence | null
 }
 
 const props = defineProps<{ data: IncidentResponse }>()
+const emit = defineEmits<{ refresh: [] }>()
 
 const n = computed(() => props.data.notification)
 const context = computed(() => n.value.context)
@@ -36,6 +38,11 @@ const checkCtx = computed(() => (context.value?.kind === 'check' ? context.value
 const sslCtx = computed(() => (context.value?.kind === 'ssl' ? context.value : null))
 const domainCtx = computed(() => (context.value?.kind === 'domain' ? context.value : null))
 const contentCtx = computed(() => (context.value?.kind === 'content' ? context.value : null))
+const contentEv = computed(() => props.data.contentEvidence)
+function signedDelta(n: number): string {
+  return n > 0 ? `+${formatExact(n)}` : n < 0 ? `−${formatExact(-n)}` : '0'
+}
+const redFlagCount = computed(() => contentEv.value?.summary?.signals.filter((s) => s.severity === 'red').length ?? 0)
 const lighthouseCtx = computed(() => (context.value?.kind === 'lighthouse' ? context.value : null))
 const seoCtx = computed(() => (context.value?.kind === 'seo' ? context.value : null))
 
@@ -387,11 +394,78 @@ const securityHref = computed(() =>
     <!-- content -->
     <template v-else-if="contentCtx">
       <UiCard>
-        <div class="grid grid-cols-2 gap-6 sm:grid-cols-3">
+        <div class="grid grid-cols-2 gap-6 sm:grid-cols-4">
           <UiStatBlock :value="`~${contentCtx.percent}%`" label="Content changed" />
-          <UiStatBlock :value="contentCtx.bodyHash.slice(0, 12)" label="New body hash" />
+          <template v-if="contentEv?.summary">
+            <UiStatBlock
+              :value="redFlagCount"
+              label="High red flags"
+              :value-class="redFlagCount > 0 ? 'text-down' : undefined"
+              :hint="`${contentEv.summary.signals.length - redFlagCount} more to review`"
+            />
+            <UiStatBlock
+              :value="`+${formatExact(contentEv.summary.linesAdded)} −${formatExact(contentEv.summary.linesRemoved)}`"
+              label="HTML lines"
+            />
+            <UiStatBlock
+              :value="signedDelta(contentEv.summary.wordsAfter - contentEv.summary.wordsBefore)"
+              label="Visible words"
+            />
+          </template>
         </div>
+        <dl class="mt-4 flex flex-wrap gap-x-6 gap-y-1 text-xs">
+          <div class="flex gap-1.5">
+            <dt class="text-tertiary">New body hash</dt>
+            <dd class="font-mono text-secondary">{{ contentCtx.bodyHash }}</dd>
+          </div>
+          <template v-if="contentEv?.summary">
+            <div class="flex gap-1.5">
+              <dt class="text-tertiary">HTML size</dt>
+              <dd class="text-secondary">
+                {{ formatBytes(contentEv.summary.bytesBefore) }} → {{ formatBytes(contentEv.summary.bytesAfter) }}
+              </dd>
+            </div>
+            <div class="flex gap-1.5">
+              <dt class="text-tertiary">Visible words</dt>
+              <dd class="text-secondary">
+                {{ formatExact(contentEv.summary.wordsBefore) }} → {{ formatExact(contentEv.summary.wordsAfter) }}
+              </dd>
+            </div>
+          </template>
+        </dl>
       </UiCard>
+
+      <template v-if="contentEv">
+        <UiCard v-if="!contentEv.hasSnapshot || !contentEv.hasBefore" dashed>
+          <p class="text-sm text-secondary">
+            <template v-if="!contentEv.hasSnapshot">
+              This alert fired before page snapshots were kept, so there's no diff or screenshots for it.
+              Later alerts will have them.
+            </template>
+            <template v-else>
+              The site's reference was taken before snapshots were kept, so there's nothing to diff this change
+              against. The next change will have a diff.
+            </template>
+          </p>
+        </UiCard>
+
+        <ContentRedFlags v-if="contentEv.summary" :signals="contentEv.summary.signals" />
+
+        <UiCard v-if="contentEv.diff">
+          <ContentDiffView :hunks="contentEv.diff.hunks" :truncated="contentEv.diff.truncated" />
+        </UiCard>
+
+        <ContentScreenshots
+          v-if="contentEv.hasSnapshot"
+          :screenshots="contentEv.screenshots"
+          :alert-at="n.createdAt"
+          @refresh="emit('refresh')"
+        />
+
+        <ContentChangeChart :series="contentEv.series" :alert-at="n.createdAt" />
+
+        <ContentChangeTimeline :history="contentEv.history" :flip-check="contentEv.flipCheck" :current-id="n.id" />
+      </template>
     </template>
 
     <!-- lighthouse -->

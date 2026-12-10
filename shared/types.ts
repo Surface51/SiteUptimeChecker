@@ -420,6 +420,60 @@ export type NotificationContext =
   // server/utils/seo/guards.ts and server/utils/seo/scheduler.ts — an indexability regression.
   | { kind: 'seo'; rule: SeoAlertRule; from?: string | null; to?: string | null; crawlId?: number; codes?: string[] }
 
+// ---------- content_changed evidence (server/utils/notificationIncident.ts) ----------
+
+export interface InjectionSignal {
+  severity: 'red' | 'amber'
+  kind: 'script_src' | 'inline_script' | 'iframe' | 'external_link' | 'hidden_links' | 'meta_refresh' | 'obfuscation'
+  label: string
+  detail: string
+}
+
+export interface ContentChangeSummary {
+  linesAdded: number
+  linesRemoved: number
+  wordsBefore: number
+  wordsAfter: number
+  bytesBefore: number
+  bytesAfter: number
+  signals: InjectionSignal[]
+}
+
+export interface ContentDiffHunk {
+  oldStart: number
+  oldLines: number
+  newStart: number
+  newLines: number
+  /** jsdiff patch lines: each starts with ' ', '+' or '-'. */
+  lines: string[]
+}
+
+export interface ContentEvidence {
+  /** False for alerts raised before snapshots were kept: no diff, summary or screenshots. */
+  hasSnapshot: boolean
+  /** False when the alert fired against a reference that had no stored HTML yet. */
+  hasBefore: boolean
+  diff: { hunks: ContentDiffHunk[]; truncated: boolean } | null
+  summary: ContentChangeSummary | null
+  screenshots: {
+    before: { url: string; takenAt: string } | null
+    after: { url: string; takenAt: string } | null
+    /** The "after" capture is queued and not finished yet (or failed recently). */
+    pending: boolean
+  }
+  series: {
+    checkedAt: string
+    status: string
+    httpStatus: number | null
+    timeTotal: number | null
+    contentLength: number | null
+    bodyHash: string | null
+  }[]
+  /** First check that served the alerted body hash. */
+  flipCheck: { checkedAt: string; status: string; httpStatus: number | null; timeTotal: number | null } | null
+  history: { id: number; createdAt: string; percent: number | null; read: boolean }[]
+}
+
 export type LighthouseFormFactor = 'mobile' | 'desktop'
 
 export interface LighthouseReport {

@@ -4,7 +4,7 @@ import { getScreenshotsDir } from '../../utils/db'
 
 export default defineEventHandler((event) => {
   const file = getRouterParam(event, 'file') || ''
-  if (!/^\d+\.png$/.test(file)) {
+  if (!/^(\d+|content-\d+-(before|after))\.png$/.test(file)) {
     throw createError({ statusCode: 400, statusMessage: 'Invalid file' })
   }
 

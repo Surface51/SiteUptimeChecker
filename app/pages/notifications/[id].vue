@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { NotificationRow } from '#shared/types'
+import type { ContentEvidence, NotificationRow } from '#shared/types'
 
 const route = useRoute()
 const id = computed(() => Number(route.params.id))
@@ -20,9 +20,10 @@ interface IncidentResponse {
     fpmEvents: Record<string, unknown>[]
     topIps: Record<string, unknown>[]
   } | null
+  contentEvidence: ContentEvidence | null
 }
 
-const { data, pending, error } = await useFetch<IncidentResponse>(`/api/notifications/${id.value}/incident`, {
+const { data, pending, error, refresh } = await useFetch<IncidentResponse>(`/api/notifications/${id.value}/incident`, {
   server: false,
 })
 
@@ -48,12 +49,12 @@ watch(
       Back to notifications
     </NuxtLink>
 
-    <p v-if="pending" class="text-sm text-tertiary">Loading…</p>
+    <p v-if="pending && !data" class="text-sm text-tertiary">Loading…</p>
     <UiEmptyState v-else-if="error" icon="error">
       <p class="text-primary">Couldn't load this notification.</p>
       <p>{{ error.statusMessage || 'It may have been deleted.' }}</p>
     </UiEmptyState>
 
-    <NotificationIncident v-else-if="data" :data="data" />
+    <NotificationIncident v-else-if="data" :data="data" @refresh="refresh()" />
   </div>
 </template>

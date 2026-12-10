@@ -3,7 +3,9 @@ import {
   bodyHashOf,
   chunkHashes,
   compareChunks,
+  htmlForDiff,
   normaliseBody,
+  summariseContentChange,
 } from '../../../server/utils/checks/contentDiff'
 
 describe('normaliseBody', () => {
@@ -45,5 +47,68 @@ describe('compareChunks', () => {
 
   it('is 0 for two empty inputs', () => {
     expect(compareChunks([], [])).toEqual({ ratio: 0, percent: 0 })
+  })
+})
+
+describe('htmlForDiff', () => {
+  it('puts one tag per line, drops comments and keeps case', () => {
+    expect(htmlForDiff('<div><!-- x --><P>Hello   World</P>  </div>')).toBe('<div>\n<P>Hello World</P>\n</div>')
+  })
+
+  it('drops blank lines', () => {
+    expect(htmlForDiff('\n\n<a></a>\n\n')).toBe('<a>\n</a>')
+  })
+})
+
+describe('summariseContentChange', () => {
+  const site = 'https://example.com/'
+  const base = '<html><head><script src="/app.js"></script></head><body><p>Hello world</p><a href="/about">About</a></body></html>'
+
+  it('reports no signals for an unchanged page', () => {
+    const html = htmlForDiff(base)
+    const s = summariseContentChange(html, html, site)
+    expect(s.signals).toEqual([])
+    expect(s.linesAdded).toBe(0)
+    expect(s.linesRemoved).toBe(0)
+  })
+
+  it('flags a new third-party script as red', () => {
+    const after = base.replace('</head>', '<script src="https://evil.example/x.js"></script></head>')
+    const s = summariseContentChange(htmlForDiff(base), htmlForDiff(after), site)
+    expect(s.signals).toHaveLength(1)
+    expect(s.signals[0]).toMatchObject({ severity: 'red', kind: 'script_src', detail: 'https://evil.example/x.js' })
+    expect(s.linesAdded).toBe(2)
+  })
+
+  it('treats a new first-party script (including www.) as amber', () => {
+    const after = base.replace('</head>', '<script src="https://www.example.com/b.js"></script></head>')
+    const s = summariseContentChange(base, after, site)
+    expect(s.signals[0]).toMatchObject({ severity: 'amber', kind: 'script_src' })
+  })
+
+  it('flags CSS-hidden link spam and the new external domain', () => {
+    const after = base.replace(
+      '</body>',
+      '<div style="display:none"><a href="https://cheap-pills.example/">pills</a></div></body>',
+    )
+    const s = summariseContentChange(base, after, site)
+    const kinds = s.signals.map((x) => x.kind)
+    expect(kinds).toContain('hidden_links')
+    expect(kinds).toContain('external_link')
+    expect(s.signals[0]!.severity).toBe('red')
+  })
+
+  it('flags obfuscated inline scripts, iframes and meta refreshes', () => {
+    const after = base
+      .replace('</head>', '<meta http-equiv="refresh" content="0;url=https://bad.example"><script>eval(atob("YQ=="))</script></head>')
+      .replace('</body>', '<iframe src="https://bad.example/f"></iframe></body>')
+    const kinds = summariseContentChange(base, after, site).signals.map((x) => x.kind).sort()
+    expect(kinds).toEqual(['iframe', 'meta_refresh', 'obfuscation'])
+  })
+
+  it('counts visible words, ignoring scripts', () => {
+    const s = summariseContentChange(base, base.replace('Hello world', 'Hello brave new world'), site)
+    expect(s.wordsBefore).toBe(3)
+    expect(s.wordsAfter).toBe(5)
   })
 })

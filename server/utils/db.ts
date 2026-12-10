@@ -100,6 +100,7 @@ export function getDb(): Database.Database {
       content_watch_sensitivity INTEGER NOT NULL DEFAULT 30,
       body_chunks TEXT,
       body_chunks_at TEXT,
+      body_snapshot TEXT,
       sla_target REAL,
       pinned INTEGER NOT NULL DEFAULT 0,
       hosting TEXT,
@@ -393,6 +394,20 @@ export function getDb(): Database.Database {
     );
 
     CREATE INDEX IF NOT EXISTS idx_seo_issues_crawl ON seo_issues(crawl_id, severity, code);
+
+    -- Before/after HTML captured when a content_changed alert fires, so the notification can show
+    -- a diff. The site's own reference moves on after every alert; this keeps the pair it fired on.
+    CREATE TABLE IF NOT EXISTS content_snapshots (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      notification_id INTEGER NOT NULL UNIQUE REFERENCES notifications(id) ON DELETE CASCADE,
+      site_id INTEGER NOT NULL REFERENCES sites(id) ON DELETE CASCADE,
+      before_html TEXT,
+      after_html TEXT NOT NULL,
+      before_check_id INTEGER,
+      after_check_id INTEGER,
+      has_screens INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
   `)
 
   migrate(db)
@@ -453,6 +468,7 @@ function migrate(db: Database.Database) {
   add(siteCols, 'sites', 'content_watch_sensitivity', `content_watch_sensitivity INTEGER NOT NULL DEFAULT 30`)
   add(siteCols, 'sites', 'body_chunks', `body_chunks TEXT`)
   add(siteCols, 'sites', 'body_chunks_at', `body_chunks_at TEXT`)
+  add(siteCols, 'sites', 'body_snapshot', `body_snapshot TEXT`)
   add(siteCols, 'sites', 'sla_target', `sla_target REAL`)
   add(siteCols, 'sites', 'pinned', `pinned INTEGER NOT NULL DEFAULT 0`)
   add(siteCols, 'sites', 'notification_overrides', `notification_overrides TEXT`)
@@ -609,12 +625,15 @@ export interface SiteSecrets {
   authPass: string | null
   /** Stored content-watch reference: the per-chunk hash list, or null before the first check. */
   bodyChunks: string[] | null
+  /** Diff-ready HTML of the same reference (see `htmlForDiff`), or null for references seeded
+   * before snapshots were kept. */
+  bodySnapshot: string | null
 }
 
 export function getSiteSecrets(siteId: number): SiteSecrets {
   const row = getDb()
-    .prepare('SELECT auth_pass, body_chunks FROM sites WHERE id = ?')
-    .get(siteId) as { auth_pass: string | null; body_chunks: string | null } | undefined
+    .prepare('SELECT auth_pass, body_chunks, body_snapshot FROM sites WHERE id = ?')
+    .get(siteId) as { auth_pass: string | null; body_chunks: string | null; body_snapshot: string | null } | undefined
   let bodyChunks: string[] | null = null
   if (row?.body_chunks) {
     try {
@@ -624,19 +643,86 @@ export function getSiteSecrets(siteId: number): SiteSecrets {
       // ignore malformed
     }
   }
-  return { authPass: row?.auth_pass ?? null, bodyChunks }
+  return { authPass: row?.auth_pass ?? null, bodyChunks, bodySnapshot: row?.body_snapshot ?? null }
 }
 
 /** Persists a fresh content-watch reference after an accepted change (or the first-ever check). */
-export function setSiteBodyChunks(siteId: number, chunks: string[]) {
+export function setSiteBodyChunks(siteId: number, chunks: string[], snapshot: string) {
   getDb()
-    .prepare(`UPDATE sites SET body_chunks = ?, body_chunks_at = datetime('now') WHERE id = ?`)
-    .run(JSON.stringify(chunks), siteId)
+    .prepare(`UPDATE sites SET body_chunks = ?, body_chunks_at = datetime('now'), body_snapshot = ? WHERE id = ?`)
+    .run(JSON.stringify(chunks), snapshot, siteId)
+}
+
+/** Backfills the snapshot for a reference seeded before snapshots were kept, leaving the chunks alone. */
+export function setSiteBodySnapshot(siteId: number, snapshot: string) {
+  getDb().prepare(`UPDATE sites SET body_snapshot = ? WHERE id = ?`).run(snapshot, siteId)
 }
 
 /** Drops the content-watch reference so the next check re-seeds it from the live page. */
 export function clearSiteBodyChunks(siteId: number) {
-  getDb().prepare(`UPDATE sites SET body_chunks = NULL, body_chunks_at = NULL WHERE id = ?`).run(siteId)
+  getDb()
+    .prepare(`UPDATE sites SET body_chunks = NULL, body_chunks_at = NULL, body_snapshot = NULL WHERE id = ?`)
+    .run(siteId)
+}
+
+export interface ContentSnapshot {
+  notificationId: number
+  siteId: number
+  beforeHtml: string | null
+  afterHtml: string
+  beforeCheckId: number | null
+  afterCheckId: number | null
+  hasScreens: boolean
+  createdAt: string
+}
+
+export function insertContentSnapshot(input: Omit<ContentSnapshot, 'hasScreens' | 'createdAt'>) {
+  getDb()
+    .prepare(
+      `INSERT INTO content_snapshots (notification_id, site_id, before_html, after_html, before_check_id, after_check_id)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+    )
+    .run(input.notificationId, input.siteId, input.beforeHtml, input.afterHtml, input.beforeCheckId, input.afterCheckId)
+}
+
+export function getContentSnapshot(notificationId: number): ContentSnapshot | null {
+  const row = getDb().prepare('SELECT * FROM content_snapshots WHERE notification_id = ?').get(notificationId) as
+    | {
+        notification_id: number
+        site_id: number
+        before_html: string | null
+        after_html: string
+        before_check_id: number | null
+        after_check_id: number | null
+        has_screens: number
+        created_at: string
+      }
+    | undefined
+  if (!row) return null
+  return {
+    notificationId: row.notification_id,
+    siteId: row.site_id,
+    beforeHtml: row.before_html,
+    afterHtml: row.after_html,
+    beforeCheckId: row.before_check_id,
+    afterCheckId: row.after_check_id,
+    hasScreens: !!row.has_screens,
+    createdAt: row.created_at,
+  }
+}
+
+export function markContentSnapshotScreens(notificationId: number) {
+  getDb().prepare('UPDATE content_snapshots SET has_screens = 1 WHERE notification_id = ?').run(notificationId)
+}
+
+/** Deletes snapshots older than `days`, returning their notification ids so the caller can drop the PNGs. */
+export function pruneContentSnapshots(days: number): number[] {
+  const db = getDb()
+  const rows = db
+    .prepare(`SELECT notification_id FROM content_snapshots WHERE created_at < datetime('now', ?)`)
+    .all(`-${days} days`) as { notification_id: number }[]
+  db.prepare(`DELETE FROM content_snapshots WHERE created_at < datetime('now', ?)`).run(`-${days} days`)
+  return rows.map((r) => r.notification_id)
 }
 
 interface CheckDbRow {
@@ -1063,6 +1149,25 @@ export interface CheckLogFilter {
   limit: number
   offset: number
   status?: CheckStatus
+}
+
+/** The fields the content-change chart plots, for one site between two SQLite datetimes. */
+export function getContentSeries(siteId: number, from: string, to: string) {
+  return getDb()
+    .prepare(
+      `SELECT id, checked_at, status, http_status, time_total, content_length, body_hash FROM checks
+       WHERE site_id = ? AND checked_at BETWEEN ? AND ?
+       ORDER BY checked_at ASC LIMIT 5000`,
+    )
+    .all(siteId, from, to) as {
+    id: number
+    checked_at: string
+    status: string
+    http_status: number | null
+    time_total: number | null
+    content_length: number | null
+    body_hash: string | null
+  }[]
 }
 
 export function getCheckLog(siteId: number, filter: CheckLogFilter): CheckRow[] {
@@ -2475,19 +2580,19 @@ export function getEffectiveDelivery(siteId: number, type: NotificationType): No
   return settings.types[type].delivery
 }
 
-/** Returns false when the type is switched off for this site, in which case nothing is stored. */
+/** Returns the new row's id, or null when the type is switched off for this site and nothing is stored. */
 export function insertNotification(input: {
   siteId: number
   type: NotificationType
   message: string
   context?: NotificationContext
-}): boolean {
+}): number | null {
   const delivery = getEffectiveDelivery(input.siteId, input.type)
-  if (delivery === 'off') return false
-  getDb()
+  if (delivery === 'off') return null
+  const result = getDb()
     .prepare('INSERT INTO notifications (site_id, type, message, context, delivery) VALUES (?, ?, ?, ?, ?)')
     .run(input.siteId, input.type, input.message, input.context ? JSON.stringify(input.context) : null, delivery)
-  return true
+  return Number(result.lastInsertRowid)
 }
 
 // ---------- notification settings / alert status ----------

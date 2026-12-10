@@ -17,5 +17,5 @@ export default defineEventHandler(async (event) => {
   }
 
   const site = getSite(notification.siteId)
-  return buildNotificationIncident(notification, { logSlug: site?.logSlug ?? null })
+  return buildNotificationIncident(notification, { logSlug: site?.logSlug ?? null, url: site?.url })
 })

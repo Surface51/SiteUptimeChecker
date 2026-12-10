@@ -1,4 +1,8 @@
-import type { NotificationContext, NotificationRow } from '#shared/types'
+import { structuredPatch } from 'diff'
+import type { ContentEvidence, NotificationContext, NotificationRow } from '#shared/types'
+import { summariseContentChange } from './checks/contentDiff'
+import { getContentSeries, getContentSnapshot, listNotifications } from './db'
+import { contentScreenshotInfo } from './contentScreenshots'
 import { rangeParams, resolveLogServers, sanitizeLogRows, serverIdsClause, type LogScope } from './logs/apiHelpers'
 import { queryLogs } from './logs/logDb'
 import { incidentContext } from './logs/queries/incidentContext'
@@ -22,7 +26,15 @@ export interface NotificationIncident {
     requestsPerMinute: { bucket: string; status: string; count: number }[]
   } | null
   logContext: Awaited<ReturnType<typeof incidentContext>> | null
+  contentEvidence: ContentEvidence | null
 }
+
+// Chart window around a content alert, and the most diff lines sent to the page.
+const CONTENT_SERIES_BEFORE_HOURS = 48
+const CONTENT_SERIES_AFTER_HOURS = 24
+const MAX_DIFF_LINES = 2000
+// How long the page keeps saying "capturing" for a missing "after" screenshot.
+const SCREENSHOT_PENDING_MS = 3 * 60_000
 
 function paddedScope(serverIds: number[], window: { from: string; to: string }): LogScope {
   const from = new Date(new Date(window.from).getTime() - PAD_MINUTES * 60_000)
@@ -107,6 +119,82 @@ async function checkIncidentContext(
   return logSpikeContext(logSlug, { from: instant, to: instant })
 }
 
+/** SQLite "YYYY-MM-DD HH:MM:SS" (UTC) shifted by `hours`, in the same shape. */
+function shiftDbTime(dbTime: string, hours: number): string {
+  const ms = new Date(`${dbTime.replace(' ', 'T')}Z`).getTime() + hours * 3_600_000
+  return new Date(ms).toISOString().slice(0, 19).replace('T', ' ')
+}
+
+function contentDiff(before: string, after: string): NonNullable<ContentEvidence['diff']> {
+  const patch = structuredPatch('before', 'after', before, after, '', '', { context: 3 })
+  const hunks: NonNullable<ContentEvidence['diff']>['hunks'] = []
+  let budget = MAX_DIFF_LINES
+  for (const h of patch.hunks) {
+    if (budget <= 0) return { hunks, truncated: true }
+    const lines = h.lines.filter((l) => !l.startsWith('\\')).slice(0, budget)
+    budget -= lines.length
+    hunks.push({ oldStart: h.oldStart, oldLines: h.oldLines, newStart: h.newStart, newLines: h.newLines, lines })
+    if (lines.length < h.lines.length) return { hunks, truncated: true }
+  }
+  return { hunks, truncated: false }
+}
+
+/** Diff, red flags, screenshots, size/hash timeline and alert history for a content_changed alert. */
+export function contentEvidence(
+  notification: NotificationRow,
+  context: Extract<NotificationContext, { kind: 'content' }>,
+  siteUrl: string,
+): ContentEvidence {
+  const snapshot = getContentSnapshot(notification.id)
+  const before = snapshot?.beforeHtml ?? null
+
+  const series = getContentSeries(
+    notification.siteId,
+    shiftDbTime(notification.createdAt, -CONTENT_SERIES_BEFORE_HOURS),
+    shiftDbTime(notification.createdAt, CONTENT_SERIES_AFTER_HOURS),
+  )
+  const flip = series.find((c) => c.body_hash === context.bodyHash) ?? null
+
+  const after = contentScreenshotInfo(notification.id, 'after')
+  const ageMs = snapshot ? Date.now() - new Date(`${snapshot.createdAt.replace(' ', 'T')}Z`).getTime() : Infinity
+
+  const history = listNotifications({
+    siteId: notification.siteId,
+    type: 'content_changed',
+    includeDismissed: true,
+    limit: 20,
+  }).map((row) => ({
+    id: row.id,
+    createdAt: row.createdAt,
+    percent: row.context?.kind === 'content' ? row.context.percent : null,
+    read: row.read,
+  }))
+
+  return {
+    hasSnapshot: !!snapshot,
+    hasBefore: before !== null,
+    diff: snapshot && before !== null ? contentDiff(before, snapshot.afterHtml) : null,
+    summary: snapshot && before !== null ? summariseContentChange(before, snapshot.afterHtml, siteUrl) : null,
+    screenshots: {
+      before: contentScreenshotInfo(notification.id, 'before'),
+      after,
+      pending: !!snapshot && !after && ageMs < SCREENSHOT_PENDING_MS,
+    },
+    series: series.map((c) => ({
+      checkedAt: c.checked_at,
+      status: c.status,
+      httpStatus: c.http_status,
+      timeTotal: c.time_total,
+      contentLength: c.content_length,
+      bodyHash: c.body_hash,
+    })),
+    flipCheck: flip
+      ? { checkedAt: flip.checked_at, status: flip.status, httpStatus: flip.http_status, timeTotal: flip.time_total }
+      : null,
+    history,
+  }
+}
+
 /**
  * Builds the evidence panel for one notification, dispatching on its stored context. Notifications
  * from before `context` existed (or whose context kind carries no log query) get `ipEvidence` and
@@ -114,13 +202,14 @@ async function checkIncidentContext(
  */
 export async function buildNotificationIncident(
   notification: NotificationRow,
-  site: { logSlug: string | null },
+  site: { logSlug: string | null; url?: string },
 ): Promise<NotificationIncident> {
   const base: NotificationIncident = {
     notification,
     unavailable: null,
     ipEvidence: null,
     logContext: null,
+    contentEvidence: null,
   }
 
   const context = notification.context
@@ -140,8 +229,10 @@ export async function buildNotificationIncident(
       const { logContext, unavailable } = await checkIncidentContext(site.logSlug, notification.createdAt)
       return { ...base, logContext, unavailable }
     }
+    case 'content':
+      return { ...base, contentEvidence: contentEvidence(notification, context, site.url ?? notification.siteUrl) }
     default:
-      // ssl / domain / content / lighthouse / seo — the stored context fields are the whole story;
+      // ssl / domain / lighthouse / seo — the stored context fields are the whole story;
       // no log query applies.
       return base
   }
