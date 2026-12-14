@@ -21,22 +21,23 @@ const DURATION_OPTIONS = [
   { label: '24 hours or longer', value: 86_400 },
 ]
 
-const siteId = ref<number | ''>('')
-const minDuration = ref(0)
-const status = ref<'all' | 'open' | 'resolved'>('all')
+const RANGE_OPTIONS = [
+  { label: '24h', value: '24h' as const },
+  { label: '7d', value: '7d' as const },
+  { label: '30d', value: '30d' as const },
+  { label: '90d', value: '90d' as const },
+  { label: 'All', value: 'all' as const },
+  { label: 'Custom', value: 'custom' as const },
+]
+
+const { siteId, status, minDuration, range, customFrom, customTo, query: filterQuery } = useIncidentFilters()
 
 const LIMIT = 50
 const offset = ref(0)
 
-watch([siteId, status, minDuration], () => {
+watch(filterQuery, () => {
   offset.value = 0
 })
-
-const filterQuery = computed(() => ({
-  ...(siteId.value !== '' ? { siteId: siteId.value } : {}),
-  ...(status.value !== 'all' ? { status: status.value } : {}),
-  ...(minDuration.value ? { minDuration: minDuration.value } : {}),
-}))
 
 const listQuery = computed(() => ({ ...filterQuery.value, limit: LIMIT, offset: offset.value }))
 
@@ -49,15 +50,10 @@ const { data: totals, refresh: refreshTotals } = useFetch<IncidentTotals>('/api/
   default: () => ({ count: 0, openCount: 0, mttrSeconds: null, totalDownSeconds: 0 }),
 })
 
-const TIMELINE_OPTIONS = [
-  { label: '7d', value: 7 },
-  { label: '30d', value: 30 },
-  { label: '90d', value: 90 },
-]
-const timelineDays = ref(30)
 const { data: timeline, refresh: refreshTimeline } = useFetch<IncidentTimeline>('/api/incidents/timeline', {
-  query: computed(() => ({ ...filterQuery.value, days: timelineDays.value })),
+  query: filterQuery,
 })
+const inRange = computed(() => (timeline.value ? startedWithin(timeline.value) : []))
 
 // Accumulates pages as "Load more" advances the offset; see the notifications page for why
 // `immediate` matters and why the list resets only when the filters (not the offset) change.
@@ -127,6 +123,18 @@ function formatDuration(seconds: number | null) {
           <span class="text-sm font-medium text-secondary">Status</span>
           <UiSegmentedControl v-model="status" :options="STATUS_OPTIONS" />
         </div>
+        <div class="flex flex-col gap-1.5">
+          <span class="text-sm font-medium text-secondary">Range</span>
+          <UiSegmentedControl v-model="range" :options="RANGE_OPTIONS" />
+        </div>
+        <template v-if="range === 'custom'">
+          <div class="w-60">
+            <UiInput v-model="customFrom" type="datetime-local" label="From (UTC)" />
+          </div>
+          <div class="w-60">
+            <UiInput v-model="customTo" type="datetime-local" label="To (UTC)" />
+          </div>
+        </template>
         <div class="ml-auto">
           <UiButton variant="ghost" icon="refresh" @click="reload">Refresh</UiButton>
         </div>
@@ -145,22 +153,17 @@ function formatDuration(seconds: number | null) {
     </div>
 
     <UiCard v-if="timeline">
-      <UiSectionHeading as="h3" class="mb-4">
-        Timeline
-        <template #actions>
-          <UiSegmentedControl v-model="timelineDays" :options="TIMELINE_OPTIONS" />
-        </template>
-      </UiSectionHeading>
+      <UiSectionHeading as="h3" class="mb-4">Timeline</UiSectionHeading>
       <IncidentGantt :timeline="timeline" />
     </UiCard>
 
-    <UiCard v-if="rows.some((i) => i.endedAt !== null)">
+    <UiCard v-if="inRange.some((i) => i.endedAt !== null)">
       <UiSectionHeading as="h3" class="mb-4">Incident duration (MTTR trend)</UiSectionHeading>
-      <IncidentDurationBar :incidents="rows" />
+      <IncidentDurationBar :incidents="inRange" :limit="0" />
     </UiCard>
 
     <IncidentList v-if="rows.length" :incidents="rows" :total="totals?.count" show-site />
-    <UiEmptyState v-else icon="task_alt">No incidents recorded.</UiEmptyState>
+    <UiEmptyState v-else icon="task_alt">No incidents match these filters.</UiEmptyState>
 
     <div v-if="hasMore" class="flex justify-center">
       <UiButton variant="secondary" @click="loadMore">Load more</UiButton>

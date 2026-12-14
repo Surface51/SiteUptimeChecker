@@ -1790,16 +1790,19 @@ export interface IncidentFilter {
   status?: 'open' | 'resolved'
   /** Only incidents lasting at least this long; open incidents count their time so far. */
   minDurationSeconds?: number
+  /** Only incidents that started in [from, to); "YYYY-MM-DD HH:MM:SS" UTC. */
+  from?: string
+  to?: string
   limit: number
   offset?: number
 }
 
 function buildIncidentWhere(filter: Omit<IncidentFilter, 'limit' | 'offset'>): {
   clause: string
-  params: number[]
+  params: (string | number)[]
 } {
   const conditions: string[] = []
-  const params: number[] = []
+  const params: (string | number)[] = []
 
   if (filter.siteId !== undefined) {
     conditions.push('i.site_id = ?')
@@ -1807,6 +1810,14 @@ function buildIncidentWhere(filter: Omit<IncidentFilter, 'limit' | 'offset'>): {
   }
   if (filter.status === 'open') conditions.push('i.ended_at IS NULL')
   if (filter.status === 'resolved') conditions.push('i.ended_at IS NOT NULL')
+  if (filter.from) {
+    conditions.push('i.started_at >= ?')
+    params.push(filter.from)
+  }
+  if (filter.to) {
+    conditions.push('i.started_at < ?')
+    params.push(filter.to)
+  }
   if (filter.minDurationSeconds) {
     conditions.push(
       `(julianday(COALESCE(i.ended_at, datetime('now'))) - julianday(i.started_at)) * 86400 >= ?`,
@@ -1818,18 +1829,34 @@ function buildIncidentWhere(filter: Omit<IncidentFilter, 'limit' | 'offset'>): {
 }
 
 /**
- * Every incident (matching the list filters) and maintenance window that overlaps the last `days`
- * days, for the incidents page timeline. Unpaginated by design — a Gantt view needs every span in
- * the window — but bounded by the window and capped at `cap` incidents as a safety valve.
+ * Every incident (matching the list filters) and maintenance window that overlaps a window, for the
+ * incidents page timeline and panels. The window is `filter.from`/`filter.to` where given, otherwise
+ * the last `days` days, or everything since the first matching incident for `'all'`. Unpaginated by
+ * design — a Gantt view needs every span — but capped at `cap` incidents as a safety valve.
  */
 export function getIncidentTimeline(
   filter: Omit<IncidentFilter, 'limit' | 'offset'>,
-  days: number,
+  days: number | 'all',
   cap = 2000,
 ): IncidentTimeline {
-  const since = `-${days} days`
-  const { clause, params } = buildIncidentWhere(filter)
-  const overlap = `COALESCE(i.ended_at, datetime('now')) >= datetime('now', ?)`
+  // The range bounds the window by overlap here, not by start time as it does for the list.
+  const { from: rangeFrom, to: rangeTo, ...rest } = filter
+  const { clause, params } = buildIncidentWhere(rest)
+
+  const now = (getDb().prepare(`SELECT datetime('now') AS now`).get() as { now: string }).now
+  const to = rangeTo && rangeTo < now ? rangeTo : now
+  let from = rangeFrom
+  if (!from && days !== 'all') {
+    from = (getDb().prepare(`SELECT datetime(?, ?) AS "from"`).get(to, `-${days} days`) as { from: string }).from
+  }
+  if (!from) {
+    const first = getDb()
+      .prepare(`SELECT MIN(i.started_at) AS first FROM incidents i ${clause}`)
+      .get(...params) as { first: string | null }
+    from = first.first ?? to
+  }
+
+  const overlap = `COALESCE(i.ended_at, datetime('now')) >= ? AND i.started_at <= ?`
   const where = clause ? `${clause} AND ${overlap}` : `WHERE ${overlap}`
   const rows = getDb()
     .prepare(
@@ -1838,18 +1865,18 @@ export function getIncidentTimeline(
        ${where}
        ORDER BY i.started_at DESC LIMIT ?`,
     )
-    .all(...params, since, cap) as (IncidentDbRow & { site_name: string | null; site_url: string; log_slug: string | null })[]
+    .all(...params, from, to, cap) as (IncidentDbRow & { site_name: string | null; site_url: string; log_slug: string | null })[]
 
   const maint = getDb()
     .prepare(
       `SELECT m.*, s.name AS site_name, s.url AS site_url
        FROM maintenance_windows m JOIN sites s ON s.id = m.site_id
        -- Stored as ISO-8601 ("…T…Z"), unlike the incident columns — compare as julian days.
-       WHERE julianday(m.ends_at) >= julianday('now', ?) AND julianday(m.starts_at) <= julianday('now')
+       WHERE julianday(m.ends_at) >= julianday(?) AND julianday(m.starts_at) <= julianday(?)
        ${filter.siteId !== undefined ? 'AND m.site_id = ?' : ''}
        ORDER BY m.starts_at`,
     )
-    .all(since, ...(filter.siteId !== undefined ? [filter.siteId] : [])) as {
+    .all(from, to, ...(filter.siteId !== undefined ? [filter.siteId] : [])) as {
     id: number
     site_id: number
     starts_at: string
@@ -1858,11 +1885,6 @@ export function getIncidentTimeline(
     site_name: string | null
     site_url: string
   }[]
-
-  const { from, to } = getDb().prepare(`SELECT datetime('now', ?) AS "from", datetime('now') AS "to"`).get(since) as {
-    from: string
-    to: string
-  }
 
   return {
     from,

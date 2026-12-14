@@ -2,14 +2,15 @@
 import type { IncidentRow } from '#shared/types'
 import { chartColors, parseDbTime, type EChartsOption } from '../utils/echarts'
 
-const props = defineProps<{ incidents: IncidentRow[] }>()
+/** `limit` keeps only the most recent closed incidents; 0 shows them all. */
+const props = withDefaults(defineProps<{ incidents: IncidentRow[]; limit?: number }>(), { limit: 20 })
 
 const closed = computed(() =>
   props.incidents
     .filter((i) => i.endedAt !== null && i.durationSeconds !== null)
     .slice()
     .sort((a, b) => parseDbTime(a.startedAt) - parseDbTime(b.startedAt))
-    .slice(-20),
+    .slice(-props.limit),
 )
 
 function formatDuration(seconds: number) {

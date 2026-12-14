@@ -122,4 +122,12 @@ describe('fleet-wide incidents', () => {
     expect(totals.openCount).toBe(1)
     expect(totals.mttrSeconds).toBe(900)
   })
+
+  it('filters by start time, from inclusive and to exclusive', () => {
+    setup()
+    const window = { from: '2026-01-02 00:00:00', to: '2026-01-03 00:00:00' }
+    expect(listAllIncidents({ limit: 50, ...window }).map((r) => r.cause)).toEqual(['b1'])
+    expect(countIncidents({ from: window.from })).toBe(2)
+    expect(incidentTotals({ to: window.to }).count).toBe(2)
+  })
 })

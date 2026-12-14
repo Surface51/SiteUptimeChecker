@@ -43,4 +43,24 @@ describe('getIncidentTimeline', () => {
     const t = getIncidentTimeline({}, 30)
     expect(t.maintenance.map((m) => m.reason)).toEqual(['deploy'])
   })
+
+  it('uses an explicit window, keeping incidents that overlap it', () => {
+    const site = makeSite()
+    incident(site.id, 50, 49) // before
+    incident(site.id, 41, 39) // runs into it
+    incident(site.id, 35, 34)
+    incident(site.id, 5, 4) // after
+    const t = getIncidentTimeline({ from: sqlAgo(40), to: sqlAgo(30) }, 30)
+    expect(t.incidents).toHaveLength(2)
+    expect(t.to < sqlAgo(29)).toBe(true)
+  })
+
+  it('reaches back to the first incident for "all"', () => {
+    const site = makeSite()
+    incident(site.id, 400, 399)
+    incident(site.id, 1, 0.9)
+    const t = getIncidentTimeline({}, 'all')
+    expect(t.incidents).toHaveLength(2)
+    expect(t.from).toBe(t.incidents[1]!.startedAt)
+  })
 })

@@ -36,7 +36,7 @@ const model = computed(() => {
   const spans: Span[] = []
   for (const i of t.incidents) {
     const start = Math.max(from, parseDbTime(i.startedAt))
-    const end = i.endedAt ? parseDbTime(i.endedAt) : to
+    const end = i.endedAt ? Math.min(to, parseDbTime(i.endedAt)) : to
     spans.push({
       value: [index.get(i.siteId)!, start, end, i.durationSeconds ?? 0],
       kind: 'incident',
