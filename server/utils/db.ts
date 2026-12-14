@@ -17,6 +17,13 @@ import type {
   CompareRow,
   DailyUptime,
   FleetDailyPerformance,
+  FleetEvent,
+  FleetHourly,
+  FleetPerfDay,
+  FleetPhaseAverages,
+  FleetSiteLighthouse,
+  PerfWindowStats,
+  WebVitals,
   DnsRecords,
   DnsRecordSet,
   IncidentListRow,
@@ -105,7 +112,9 @@ export function getDb(): Database.Database {
       pinned INTEGER NOT NULL DEFAULT 0,
       hosting TEXT,
       platform TEXT,
-      seo_enabled INTEGER NOT NULL DEFAULT 1
+      seo_enabled INTEGER NOT NULL DEFAULT 1,
+      budget_p95_ms INTEGER,
+      budget_lighthouse INTEGER
     );
 
     CREATE TABLE IF NOT EXISTS checks (
@@ -476,6 +485,8 @@ function migrate(db: Database.Database) {
   add(siteCols, 'sites', 'hosting', `hosting TEXT`)
   add(siteCols, 'sites', 'platform', `platform TEXT`)
   add(siteCols, 'sites', 'seo_enabled', `seo_enabled INTEGER NOT NULL DEFAULT 1`)
+  add(siteCols, 'sites', 'budget_p95_ms', `budget_p95_ms INTEGER`)
+  add(siteCols, 'sites', 'budget_lighthouse', `budget_lighthouse INTEGER`)
   add(notifCols, 'notifications', 'delivery', `delivery TEXT NOT NULL DEFAULT 'toast'`)
 
   add(checkCols, 'checks', 'assertion_failed', `assertion_failed INTEGER`)
@@ -560,6 +571,8 @@ interface SiteRow {
   hosting: string | null
   platform: string | null
   seo_enabled: number
+  budget_p95_ms: number | null
+  budget_lighthouse: number | null
 }
 
 function parseHeaders(raw: string | null): Record<string, string> | null {
@@ -598,6 +611,8 @@ function mapSite(row: SiteRow): Site {
     pinned: !!row.pinned,
     hosting: matchHosting(row.hosting),
     platform: matchPlatform(row.platform),
+    budgetP95Ms: row.budget_p95_ms,
+    budgetLighthouse: row.budget_lighthouse,
     httpMethod: row.http_method || 'GET',
     requestHeaders: parseHeaders(row.request_headers),
     requestBody: row.request_body,
@@ -837,6 +852,8 @@ const SITE_SETTINGS_COLUMNS: Record<string, string> = {
   notificationOverrides: 'notification_overrides',
   hosting: 'hosting',
   platform: 'platform',
+  budgetP95Ms: 'budget_p95_ms',
+  budgetLighthouse: 'budget_lighthouse',
 }
 
 function toSiteDbValue(key: string, value: unknown): unknown {
@@ -1268,7 +1285,9 @@ export function getDailyUptime(siteId: number, days = 30): DailyUptime[] {
  * Two queries for the whole fleet rather than one per site.
  */
 export function getFleetDailyPerformance(days: number): FleetDailyPerformance[] {
-  const since = `-${days - 1} days`
+  // Reach back twice the range for the period-over-period figures, and at least two weeks.
+  const total = Math.max(days * 2, 14)
+  const since = `-${total - 1} days`
   type Agg = { p50Ms: number | null; p95Ms: number | null; avgMs: number | null; checks: number }
   const bySite = new Map<number, Map<string, Agg>>()
   const slot = (siteId: number) => {
@@ -1321,25 +1340,179 @@ export function getFleetDailyPerformance(days: number): FleetDailyPerformance[] 
     })
   }
 
-  const dayKeys: string[] = []
-  for (let i = days - 1; i >= 0; i--) {
-    const d = new Date()
-    d.setUTCDate(d.getUTCDate() - i)
-    dayKeys.push(d.toISOString().slice(0, 10))
-  }
+  const dayKeys = utcDayKeys(total)
 
   return listSites()
     .filter((s) => s.enabled)
     .map((site) => {
       const m = bySite.get(site.id)
+      const series = dayKeys.map((date) => {
+        const a = m?.get(date)
+        return { date, p50Ms: a?.p50Ms ?? null, p95Ms: a?.p95Ms ?? null, avgMs: a?.avgMs ?? null, checks: a?.checks ?? 0 }
+      })
       return {
         siteId: site.id,
-        days: dayKeys.map((date) => {
-          const a = m?.get(date)
-          return { date, p50Ms: a?.p50Ms ?? null, p95Ms: a?.p95Ms ?? null, avgMs: a?.avgMs ?? null, checks: a?.checks ?? 0 }
-        }),
+        days: series.slice(-days),
+        prev: summarisePerfDays(series.slice(-days * 2, -days)),
+        week: {
+          currentP95Ms: summarisePerfDays(series.slice(-7)).p95Ms,
+          prevP95Ms: summarisePerfDays(series.slice(-14, -7)).p95Ms,
+        },
       }
     })
+}
+
+/** The last `n` UTC days as YYYY-MM-DD, oldest first, today included. */
+function utcDayKeys(n: number): string[] {
+  const keys: string[] = []
+  for (let i = n - 1; i >= 0; i--) {
+    const d = new Date()
+    d.setUTCDate(d.getUTCDate() - i)
+    keys.push(d.toISOString().slice(0, 10))
+  }
+  return keys
+}
+
+function medianOf(values: number[]): number | null {
+  if (!values.length) return null
+  const sorted = [...values].sort((a, b) => a - b)
+  const mid = Math.floor(sorted.length / 2)
+  return sorted.length % 2 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2
+}
+
+function summarisePerfDays(days: FleetPerfDay[]): PerfWindowStats {
+  const p95s = days.flatMap((d) => (d.p95Ms === null ? [] : [d.p95Ms]))
+  const weighted = days.filter((d) => d.avgMs !== null && d.checks > 0)
+  const weight = weighted.reduce((sum, d) => sum + d.checks, 0)
+  return {
+    p50Ms: medianOf(days.flatMap((d) => (d.p50Ms === null ? [] : [d.p50Ms]))),
+    p95Ms: medianOf(p95s),
+    avgMs: weight ? weighted.reduce((sum, d) => sum + d.avgMs! * d.checks, 0) / weight : null,
+    checks: days.reduce((sum, d) => sum + d.checks, 0),
+    daysWithData: p95s.length,
+  }
+}
+
+/**
+ * Average request-phase durations per enabled site over the last `days` UTC days, from raw
+ * checks (so at most the ~30 days they are kept). The stored timings are cumulative from the
+ * start of the request, hence the subtractions. Failed checks are left out.
+ */
+export function getFleetPhaseAverages(days: number): FleetPhaseAverages[] {
+  return getDb()
+    .prepare(
+      `SELECT c.site_id AS siteId,
+              COUNT(*) AS checks,
+              AVG(COALESCE(time_dns, 0)) AS dns,
+              AVG(MAX(COALESCE(time_tcp, time_dns, 0) - COALESCE(time_dns, 0), 0)) AS tcp,
+              AVG(CASE WHEN time_tls IS NULL THEN 0
+                       ELSE MAX(time_tls - COALESCE(time_tcp, time_dns, 0), 0) END) AS tls,
+              AVG(MAX(time_ttfb - COALESCE(time_tls, time_tcp, time_dns, 0), 0)) AS wait,
+              AVG(MAX(time_total - time_ttfb, 0)) AS transfer
+       FROM checks c JOIN sites s ON s.id = c.site_id
+       WHERE s.enabled = 1 AND c.status != 'down'
+         AND c.time_ttfb IS NOT NULL AND c.time_total IS NOT NULL
+         AND c.checked_at >= date('now', ?)
+       GROUP BY c.site_id`,
+    )
+    .all(`-${days - 1} days`) as FleetPhaseAverages[]
+}
+
+/**
+ * Latest web vitals and a daily as-of performance score for every enabled site. Reports run
+ * irregularly, so each day carries the newest score up to then — otherwise a group's mean would
+ * jump around with whichever sites happened to be measured that day.
+ */
+export function getFleetLighthouse(
+  days: number,
+  formFactor: LighthouseFormFactor,
+): { dates: string[]; sites: FleetSiteLighthouse[] } {
+  const dates = utcDayKeys(days)
+  const rows = getDb()
+    .prepare(
+      `SELECT site_id, date(measured_at) AS day, performance, lcp, cls, tbt, fcp
+       FROM lighthouse_reports
+       WHERE form_factor = ? AND error IS NULL AND performance IS NOT NULL
+       ORDER BY measured_at ASC, id ASC`,
+    )
+    .all(formFactor) as ({ site_id: number; day: string; performance: number } & WebVitals)[]
+  const bySite = new Map<number, typeof rows>()
+  for (const r of rows) {
+    const list = bySite.get(r.site_id)
+    if (list) list.push(r)
+    else bySite.set(r.site_id, [r])
+  }
+
+  return {
+    dates,
+    sites: listSites()
+      .filter((s) => s.enabled)
+      .map((site) => {
+        const reports = bySite.get(site.id) ?? []
+        const latest = reports.at(-1)
+        let next = 0
+        let score: number | null = null
+        return {
+          siteId: site.id,
+          vitals: latest ? { lcp: latest.lcp, cls: latest.cls, tbt: latest.tbt, fcp: latest.fcp } : null,
+          scores: dates.map((date) => {
+            while (next < reports.length && reports[next]!.day <= date) score = reports[next++]!.performance
+            return score
+          }),
+        }
+      }),
+  }
+}
+
+/** p95 response time by UTC weekday and hour for every enabled site, from raw checks. */
+export function getFleetHourlyP95(days: number): FleetHourly[] {
+  const rows = getDb()
+    .prepare(
+      `SELECT c.site_id AS siteId,
+              CAST(strftime('%w', c.checked_at) AS INTEGER) * 24
+                + CAST(strftime('%H', c.checked_at) AS INTEGER) AS cell,
+              c.time_total AS ms
+       FROM checks c JOIN sites s ON s.id = c.site_id
+       WHERE s.enabled = 1 AND c.time_total IS NOT NULL AND c.checked_at >= date('now', ?)
+       ORDER BY c.site_id, cell, c.time_total`,
+    )
+    .all(`-${days - 1} days`) as { siteId: number; cell: number; ms: number }[]
+
+  const sites: FleetHourly[] = []
+  let times: number[] = []
+  rows.forEach((r, i) => {
+    times.push(r.ms)
+    const next = rows[i + 1]
+    if (next && next.siteId === r.siteId && next.cell === r.cell) return
+    if (sites.at(-1)?.siteId !== r.siteId) sites.push({ siteId: r.siteId, cells: [] })
+    sites.at(-1)!.cells.push({ cell: r.cell, p95Ms: percentile(times, 0.95)! })
+    times = []
+  })
+  return sites
+}
+
+/** Incidents, maintenance windows and content changes within the last `days` UTC days. */
+export function getFleetEvents(days: number): FleetEvent[] {
+  const first = utcDayKeys(days)[0]!
+  // Incident and notification times are "YYYY-MM-DD HH:MM:SS", maintenance times ISO-8601 —
+  // julianday() reads both.
+  const rows = getDb()
+    .prepare(
+      `SELECT site_id AS siteId, 'incident' AS type, date(started_at) AS date, COALESCE(cause, 'Incident') AS label
+         FROM incidents
+        WHERE julianday(COALESCE(ended_at, datetime('now'))) >= julianday(@first)
+       UNION ALL
+       SELECT site_id, 'maintenance', date(starts_at), COALESCE(reason, 'Maintenance window')
+         FROM maintenance_windows
+        WHERE julianday(ends_at) >= julianday(@first) AND julianday(starts_at) <= julianday('now')
+       UNION ALL
+       SELECT site_id, 'content', date(created_at), message
+         FROM notifications
+        WHERE type = 'content_changed' AND julianday(created_at) >= julianday(@first)
+       ORDER BY date`,
+    )
+    .all({ first }) as FleetEvent[]
+  return rows.map((r) => ({ ...r, date: r.date < first ? first : r.date }))
 }
 
 /** Trailing median of the last `n` daily p95s — the adaptive response-time baseline (3.3). */

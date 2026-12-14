@@ -9,8 +9,10 @@ import { formatMs } from '../utils/fleetStats'
  * and p95 bars hide — two sites with the same p95 can have very different spreads.
  */
 const props = defineProps<{
-  groups: { label: string; values: (number | null)[]; color?: string }[]
+  groups: { label: string; values: (number | null)[]; color?: string; budget?: number | null }[]
   height?: number
+  /** What each value is, for the tooltip. */
+  unit?: string
 }>()
 
 const stats = computed(() =>
@@ -24,6 +26,10 @@ const option = computed<EChartsOption>(() => {
     tooltip: {
       trigger: 'item',
       formatter: (p: any) => {
+        if (p.seriesName === 'Budget') {
+          const [i, v] = p.data.value as [number, number]
+          return `<strong>${s[i]?.label ?? ''}</strong><br/>median budget ${formatMs(v)}`
+        }
         if (p.seriesType === 'scatter') {
           const [i, v] = p.data.value as [number, number]
           return `<strong>${s[i]?.label ?? ''}</strong><br/>outlier ${formatMs(v)}`
@@ -32,7 +38,7 @@ const option = computed<EChartsOption>(() => {
         if (!g) return ''
         const [lo, q1, med, q3, hi] = g.stats!.box
         return [
-          `<strong>${g.label}</strong> · ${g.stats!.count} checks`,
+          `<strong>${g.label}</strong> · ${g.stats!.count} ${props.unit ?? 'checks'}`,
           `max (whisker) ${formatMs(hi)}`,
           `Q3 ${formatMs(q3)}`,
           `median ${formatMs(med)}`,
@@ -69,6 +75,14 @@ const option = computed<EChartsOption>(() => {
             itemStyle: { color: g.color ?? chartColors.primary, opacity: 0.5 },
           })),
         ),
+      },
+      {
+        name: 'Budget',
+        type: 'scatter',
+        symbol: 'rect',
+        symbolSize: [40, 2],
+        data: s.flatMap((g, i) => (g.budget ? [{ value: [i, g.budget] }] : [])),
+        itemStyle: { color: chartColors.accent },
       },
     ],
   }

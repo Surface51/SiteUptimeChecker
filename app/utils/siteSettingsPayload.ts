@@ -13,6 +13,8 @@ export interface SiteSettingsPayload {
   slaTarget: string
   hosting: string
   platform: string
+  budgetP95Ms: string
+  budgetLighthouse: string
   httpMethod: string
   requestHeaders: string
   requestBody: string
@@ -46,6 +48,8 @@ export function emptySiteSettings(): SiteSettingsPayload {
     slaTarget: '',
     hosting: '',
     platform: '',
+    budgetP95Ms: '',
+    budgetLighthouse: '',
     httpMethod: 'GET',
     requestHeaders: '',
     requestBody: '',
@@ -80,6 +84,8 @@ export function siteSettingsFromSite(site: SiteSummary): SiteSettingsPayload {
     slaTarget: site.slaTarget === null ? '' : String(site.slaTarget),
     hosting: site.hosting ?? '',
     platform: site.platform ?? '',
+    budgetP95Ms: site.budgetP95Ms === null ? '' : String(site.budgetP95Ms),
+    budgetLighthouse: site.budgetLighthouse === null ? '' : String(site.budgetLighthouse),
     httpMethod: site.httpMethod,
     requestHeaders: site.requestHeaders ? JSON.stringify(site.requestHeaders, null, 2) : '',
     requestBody: site.requestBody ?? '',
@@ -113,6 +119,8 @@ export function siteSettingsToBody(p: SiteSettingsPayload, opts: { includeUrl?: 
     slaTarget: p.slaTarget.trim() === '' ? null : Number(p.slaTarget),
     hosting: p.hosting || null,
     platform: p.platform || null,
+    budgetP95Ms: String(p.budgetP95Ms).trim() === '' ? null : Number(p.budgetP95Ms),
+    budgetLighthouse: String(p.budgetLighthouse).trim() === '' ? null : Number(p.budgetLighthouse),
     httpMethod: p.httpMethod,
     requestHeaders: p.requestHeaders.trim() || null,
     requestBody: p.requestBody.trim() || null,

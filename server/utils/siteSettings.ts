@@ -40,6 +40,8 @@ export interface SiteSettings {
   notificationOverrides: NotificationOverrides | null
   hosting: Hosting | null
   platform: Platform | null
+  budgetP95Ms: number | null
+  budgetLighthouse: number | null
 }
 
 export const VALID_INTERVALS = new Set([60, 300, 900, 3600])
@@ -57,6 +59,13 @@ function trimOrNull(v: unknown): string | null {
   if (typeof v !== 'string') bad('Expected a string')
   const s = (v as string).trim()
   return s === '' ? null : s
+}
+
+function optionalInt(v: unknown, min: number, max: number, message: string): number | null {
+  if (v === null || v === undefined || v === '') return null
+  const n = Number(v)
+  if (!Number.isInteger(n) || n < min || n > max) bad(message)
+  return n
 }
 
 function parseHeaderMap(v: unknown): Record<string, string> | null {
@@ -243,6 +252,11 @@ export function parseSiteSettings(body: Record<string, unknown>, opts: { partial
     if (s !== null && v === null) bad(`Platform must be one of: ${PLATFORMS.join(', ')}`)
     out.platform = v
   }
+
+  // --- Performance budgets ---
+  if (want('budgetP95Ms')) out.budgetP95Ms = optionalInt(b.budgetP95Ms, 1, 120_000, 'p95 budget must be 1–120000 ms')
+  if (want('budgetLighthouse'))
+    out.budgetLighthouse = optionalInt(b.budgetLighthouse, 1, 100, 'Lighthouse budget must be 1–100')
 
   // --- Notification overrides ---
   if (want('notificationOverrides')) out.notificationOverrides = parseNotificationOverrides(b.notificationOverrides)

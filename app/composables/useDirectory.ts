@@ -1,12 +1,12 @@
 import type { SiteSummary } from '#shared/types'
 import { fuzzyMatch } from '~/utils/fuzzy'
 import { statusRank } from '~/utils/fleetStats'
+import { groupSites, UNASSIGNED } from '~/utils/siteGroups'
 
 export type DirectorySortKey = 'status' | 'name' | 'uptime24h' | 'response'
 export type DirectoryLayout = 'hosting' | 'flat'
 
 const COLLAPSED_KEY = 'siteUptime.directoryCollapsed'
-const UNASSIGNED = 'Unassigned'
 
 /**
  * Search, sort, hosting-grouping, collapse state and pinning for the directory-style dashboards.
@@ -55,18 +55,11 @@ export function useDirectory(filtered: Ref<SiteSummary[]>, refresh: () => unknow
   const groups = computed(() => {
     if (layout.value === 'flat') return [{ key: 'all', title: 'All sites', sites: sortedSites.value }]
 
-    const byHosting = new Map<string, SiteSummary[]>()
-    for (const site of sortedSites.value) {
-      const name = site.hosting ?? UNASSIGNED
-      byHosting.set(name, [...(byHosting.get(name) ?? []), site])
-    }
     const downIn = (list: SiteSummary[]) => list.filter((s) => s.enabled && s.latestCheck?.status === 'down').length
-    return [...byHosting.entries()]
-      .sort(([ta, la], [tb, lb]) => {
-        if ((ta === UNASSIGNED) !== (tb === UNASSIGNED)) return ta === UNASSIGNED ? 1 : -1
-        return downIn(lb) - downIn(la) || ta.localeCompare(tb)
-      })
-      .map(([name, list]) => ({ key: `hosting:${name}`, title: name, sites: list }))
+    return groupSites(sortedSites.value, 'hosting').sort((a, b) => {
+      if ((a.title === UNASSIGNED) !== (b.title === UNASSIGNED)) return a.title === UNASSIGNED ? 1 : -1
+      return downIn(b.sites) - downIn(a.sites) || a.title.localeCompare(b.title)
+    })
   })
 
   // Collapse state is remembered per browser.

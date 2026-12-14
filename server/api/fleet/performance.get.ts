@@ -1,4 +1,5 @@
 import { getFleetDailyPerformance } from '../../utils/db'
+import { clampDays } from '../../utils/fleetQuery'
 
 /**
  * Per-site daily p50/p95/avg response times for every enabled site, for the fleet performance
@@ -6,7 +7,6 @@ import { getFleetDailyPerformance } from '../../utils/db'
  * chip toggles don't refetch — the payload is small (sites × days).
  */
 export default defineEventHandler((event) => {
-  const raw = Number(getQuery(event).days)
-  const days = Number.isFinite(raw) && raw > 0 ? Math.min(90, Math.max(7, Math.round(raw))) : 30
+  const days = clampDays(getQuery(event).days)
   return { days, sites: getFleetDailyPerformance(days) }
 })

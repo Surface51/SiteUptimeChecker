@@ -2,13 +2,14 @@
 import type { FleetDailyPerformance, SiteSummary } from '#shared/types'
 import { chartColors, type EChartsOption } from '../utils/echarts'
 import { formatMs, median, siteHostname } from '../utils/fleetStats'
+import type { SiteGroup } from '../utils/siteGroups'
 
 /**
  * Site × day grid of daily p95, worst sites on top. Shows which sites regressed and when, and
  * whether regressions line up across sites (same host, same deploy). Click a row to open the
- * site's performance tab.
+ * site's performance tab. With `groups`, sites are bunched under a heading row per group.
  */
-const props = defineProps<{ series: FleetDailyPerformance[]; sites: SiteSummary[] }>()
+const props = defineProps<{ series: FleetDailyPerformance[]; sites: SiteSummary[]; groups?: SiteGroup[] }>()
 const router = useRouter()
 
 const ROW_PX = 20
@@ -23,10 +24,21 @@ const model = computed(() => {
     .sort((a, b) => a.score! - b.score!) // ascending: ECharts puts category 0 at the bottom
 
   const dates = ranked[0]?.days.map((d) => d.date) ?? []
+
+  // Rows bottom-up. Grouped: the first group goes last (top), each followed by its heading.
+  type Row = { label: string; site?: (typeof ranked)[number] }
+  const toRow = (site: (typeof ranked)[number]): Row => ({ label: names.get(site.siteId)!, site })
+  const rows: Row[] = props.groups
+    ? [...props.groups].reverse().flatMap((g) => {
+        const ids = new Set(g.sites.map((s) => s.id))
+        const members = ranked.filter((s) => ids.has(s.siteId)).map(toRow)
+        return members.length ? [...members, { label: g.title }] : []
+      })
+    : ranked.map(toRow)
   const cells: [number, number, number][] = []
   const all: number[] = []
-  ranked.forEach((s, y) =>
-    s.days.forEach((d, x) => {
+  rows.forEach((row, y) =>
+    row.site?.days.forEach((d, x) => {
       if (d.p95Ms === null) return
       cells.push([x, y, Math.round(d.p95Ms)])
       all.push(d.p95Ms)
@@ -36,7 +48,14 @@ const model = computed(() => {
   all.sort((a, b) => a - b)
   const max = all.length ? all[Math.min(all.length - 1, Math.floor(all.length * 0.95))]! : 1
 
-  return { ranked, dates, cells, max: Math.max(1, Math.round(max)), labels: ranked.map((s) => names.get(s.siteId)!) }
+  return {
+    rows,
+    dates,
+    cells,
+    max: Math.max(1, Math.round(max)),
+    labels: rows.map((r) => r.label),
+    headings: new Set(rows.flatMap((r, i) => (r.site ? [] : [i]))),
+  }
 })
 
 const option = computed<EChartsOption>(() => {
@@ -61,7 +80,13 @@ const option = computed<EChartsOption>(() => {
       data: m.labels,
       axisTick: { show: false },
       axisLine: { show: false },
-      axisLabel: { width: 160, overflow: 'truncate' },
+      axisLabel: {
+        width: 160,
+        overflow: 'truncate',
+        interval: 0,
+        formatter: (value: string, i: number) => (m.headings.has(i) ? `{group|${value}}` : value),
+        rich: { group: { fontWeight: 'bold', color: chartColors.textStrong } },
+      },
     },
     visualMap: {
       min: 0,
@@ -86,17 +111,17 @@ const option = computed<EChartsOption>(() => {
   }
 })
 
-const height = computed(() => Math.max(160, model.value.ranked.length * ROW_PX + 80))
+const height = computed(() => Math.max(160, model.value.rows.length * ROW_PX + 80))
 
 function onClick(params: any) {
   const y = params?.data?.[1]
-  const site = typeof y === 'number' ? model.value.ranked[y] : undefined
+  const site = typeof y === 'number' ? model.value.rows[y]?.site : undefined
   if (site) router.push(`/sites/${site.siteId}/performance`)
 }
 </script>
 
 <template>
-  <div v-if="model.ranked.length" :style="{ height: `${height}px` }">
+  <div v-if="model.rows.length" :style="{ height: `${height}px` }">
     <BaseChart :option="option" class="cursor-pointer" @click="onClick" />
   </div>
   <div v-else class="flex h-40 items-center justify-center text-sm text-tertiary">No response-time data in range</div>

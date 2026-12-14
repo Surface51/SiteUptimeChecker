@@ -207,7 +207,7 @@ const hasStoredPass = computed(() => props.site?.hasAuthPass ?? false)
     </details>
 
     <details class="rounded-md border border-border-default px-4 py-3">
-      <summary class="cursor-pointer text-sm font-medium text-secondary">Thresholds &amp; SLA</summary>
+      <summary class="cursor-pointer text-sm font-medium text-secondary">Thresholds, SLA &amp; budgets</summary>
       <div class="mt-3 flex flex-wrap gap-4">
         <div class="sm:w-64"><UiSelect v-model="field('baselineMode').value" label="Degraded threshold mode" :options="baselineOptions" /></div>
         <div class="sm:w-56">
@@ -220,6 +220,12 @@ const hasStoredPass = computed(() => props.site?.hasAuthPass ?? false)
           />
         </div>
         <div class="sm:w-56"><UiInput v-model="field('slaTarget').value" label="SLA target (%)" placeholder="e.g. 99.9" /></div>
+        <div class="sm:w-56">
+          <UiInput v-model="field('budgetP95Ms').value" label="p95 budget (ms)" type="number" min="1" placeholder="e.g. 800" />
+        </div>
+        <div class="sm:w-56">
+          <UiInput v-model="field('budgetLighthouse').value" label="Lighthouse budget (score)" type="number" min="1" max="100" placeholder="e.g. 90" />
+        </div>
       </div>
     </details>
 

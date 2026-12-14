@@ -114,6 +114,9 @@ export interface Site {
   hosting: Hosting | null
   /** Site platform — the dashboard filters by this. */
   platform: Platform | null
+  /** Performance budgets; null means none is set. */
+  budgetP95Ms: number | null
+  budgetLighthouse: number | null
 
   // --- Advanced request options (3.2) ---
   httpMethod: string
@@ -294,6 +297,63 @@ export interface FleetPerfDay {
 export interface FleetDailyPerformance {
   siteId: number
   days: FleetPerfDay[]
+  /** The same figures summarised over the window of equal length just before `days`. */
+  prev: PerfWindowStats
+  /** Median daily p95 of the last 7 days and of the 7 before, whatever range was asked for. */
+  week: { currentP95Ms: number | null; prevP95Ms: number | null }
+}
+
+/** One site's response times over a window: medians of the daily p50/p95, check-weighted average. */
+export interface PerfWindowStats {
+  p50Ms: number | null
+  p95Ms: number | null
+  avgMs: number | null
+  checks: number
+  /** Days in the window that had a p95. */
+  daysWithData: number
+}
+
+/** Average time spent in each phase of a request, in ms. `wait` is connection ready → first byte. */
+export interface FleetPhaseAverages {
+  siteId: number
+  checks: number
+  dns: number
+  tcp: number
+  tls: number
+  wait: number
+  /** First byte → done, including any redirect hops. */
+  transfer: number
+}
+
+export interface WebVitals {
+  lcp: number | null
+  cls: number | null
+  tbt: number | null
+  fcp: number | null
+}
+
+export interface FleetSiteLighthouse {
+  siteId: number
+  /** From the newest successful report, or null if there is none. */
+  vitals: WebVitals | null
+  /** Performance score as of the end of each day (latest report carried forward), oldest first. */
+  scores: (number | null)[]
+}
+
+/** p95 response time per UTC weekday and hour. `cell` is weekday (0 = Sunday) * 24 + hour. */
+export interface FleetHourly {
+  siteId: number
+  cells: { cell: number; p95Ms: number }[]
+}
+
+export type FleetEventType = 'incident' | 'maintenance' | 'content'
+
+export interface FleetEvent {
+  siteId: number
+  type: FleetEventType
+  /** UTC day (YYYY-MM-DD) the event started, clipped to the first day of the range. */
+  date: string
+  label: string
 }
 
 export interface ComparePhaseAverages {
