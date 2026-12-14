@@ -30,10 +30,10 @@ export function byCause(incidents: IncidentListRow[]): CauseStats[] {
   return [...stats.values()].sort((a, b) => b.count - a.count || b.downSeconds - a.downSeconds)
 }
 
-/** A new incident this soon after the same site recovered counts as a flap. */
+/** A new incident this soon after the same site recovered continues a run. */
 export const FLAP_GAP_MINUTES = 30
-/** This many flaps marks a site as flapping. */
-export const FLAPPING_MIN_FLAPS = 2
+/** A run of this many incidents marks a site as flapping. */
+export const FLAPPING_MIN_RUN = 6
 
 export interface SiteIncidentStats {
   siteId: number
@@ -44,7 +44,8 @@ export interface SiteIncidentStats {
   /** Mean over resolved incidents; null when none have resolved. */
   mttrSeconds: number | null
   longestSeconds: number
-  flaps: number
+  /** Most incidents in a row, each starting soon after the previous recovery. */
+  longestRun: number
   flapping: boolean
 }
 
@@ -60,10 +61,14 @@ export function bySite(incidents: IncidentListRow[]): SiteIncidentStats[] {
   const stats = [...groups.values()].map((list) => {
     list.sort((a, b) => parseDbTime(a.startedAt) - parseDbTime(b.startedAt))
     const resolved = list.filter((i) => i.endedAt !== null)
-    const flaps = list.filter((i, n) => {
+    let run = 0
+    let longestRun = 0
+    list.forEach((i, n) => {
       const previousEnd = list[n - 1]?.endedAt
-      return !!previousEnd && parseDbTime(i.startedAt) - parseDbTime(previousEnd) <= FLAP_GAP_MINUTES * 60_000
-    }).length
+      const continues = !!previousEnd && parseDbTime(i.startedAt) - parseDbTime(previousEnd) <= FLAP_GAP_MINUTES * 60_000
+      run = continues ? run + 1 : 1
+      longestRun = Math.max(longestRun, run)
+    })
     const seconds = (rows: IncidentListRow[]) => rows.reduce((sum, i) => sum + (i.durationSeconds ?? 0), 0)
     const { siteId, siteName, siteUrl } = list[0]!
     return {
@@ -74,8 +79,8 @@ export function bySite(incidents: IncidentListRow[]): SiteIncidentStats[] {
       downSeconds: seconds(list),
       mttrSeconds: resolved.length ? Math.round(seconds(resolved) / resolved.length) : null,
       longestSeconds: Math.max(...list.map((i) => i.durationSeconds ?? 0)),
-      flaps,
-      flapping: flaps >= FLAPPING_MIN_FLAPS,
+      longestRun,
+      flapping: longestRun >= FLAPPING_MIN_RUN,
     }
   })
   return stats.sort((a, b) => b.downSeconds - a.downSeconds || b.count - a.count)

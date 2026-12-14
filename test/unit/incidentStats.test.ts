@@ -27,14 +27,20 @@ describe('bySite', () => {
     expect(second!.siteId).toBe(1)
   })
 
-  it('counts a flap only within 30 minutes of the previous recovery', () => {
+  it('continues a run only within 30 minutes of the previous recovery', () => {
     const [site] = bySite([incident(1, 0, 1), incident(1, 30, 31), incident(1, 62, 63)])
-    expect(site).toMatchObject({ flaps: 1, flapping: false })
+    expect(site).toMatchObject({ longestRun: 2, flapping: false })
   })
 
-  it('marks a site flapping at two flaps, in any input order', () => {
-    const [site] = bySite([incident(1, 20, 21), incident(1, 0, 1), incident(1, 40, 41)])
-    expect(site).toMatchObject({ flaps: 2, flapping: true })
+  it('marks a site flapping at a run of six, in any input order', () => {
+    const run = [100, 0, 40, 20, 80, 60].map((start) => incident(1, start, start + 1))
+    expect(bySite(run)[0]).toMatchObject({ longestRun: 6, flapping: true })
+    expect(bySite(run.slice(1))[0]).toMatchObject({ longestRun: 5, flapping: false })
+  })
+
+  it('does not add up separate short runs', () => {
+    const [site] = bySite([0, 20, 40, 500, 520, 540].map((start) => incident(1, start, start + 1)))
+    expect(site).toMatchObject({ longestRun: 3, flapping: false })
   })
 })
 

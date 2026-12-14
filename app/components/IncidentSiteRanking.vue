@@ -40,7 +40,7 @@ const max = computed(() => Math.max(1, rows.value[0]?.downSeconds ?? 0))
                 v-if="r.flapping"
                 tone="degraded"
                 class="mt-1 !px-2 !py-0.5"
-                :title="`${r.flaps} incidents began within ${FLAP_GAP_MINUTES} minutes of the previous recovery`"
+                :title="`${r.longestRun} incidents in a row, each within ${FLAP_GAP_MINUTES} minutes of the previous recovery`"
               >
                 Flapping
               </UiBadge>
