@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { CAUSE_CATEGORIES, CAUSE_LABELS, type CauseCategory } from '#shared/incidentCause'
 import type { IncidentListRow, IncidentTimeline, IncidentTotals } from '#shared/types'
 
 useHead({ title: 'Incidents — Site Uptime' })
@@ -30,7 +31,12 @@ const RANGE_OPTIONS = [
   { label: 'Custom', value: 'custom' as const },
 ]
 
-const { siteId, status, minDuration, range, customFrom, customTo, query: filterQuery } = useIncidentFilters()
+const CAUSE_OPTIONS = [
+  { label: 'Any cause', value: '' },
+  ...CAUSE_CATEGORIES.map((value) => ({ label: CAUSE_LABELS[value], value })),
+]
+
+const { siteId, status, minDuration, cause, range, customFrom, customTo, query: filterQuery } = useIncidentFilters()
 
 const LIMIT = 50
 const offset = ref(0)
@@ -70,6 +76,10 @@ watch(listQuery, (next, prev) => {
 })
 
 const hasMore = computed(() => rows.value.length < (totals.value?.count ?? 0))
+
+function toggleCause(value: CauseCategory) {
+  cause.value = cause.value === value ? '' : value
+}
 
 function loadMore() {
   offset.value += LIMIT
@@ -116,6 +126,9 @@ function formatDuration(seconds: number | null) {
             ]"
           />
         </div>
+        <div class="w-52">
+          <UiSelect v-model="cause" label="Cause" :options="CAUSE_OPTIONS" />
+        </div>
         <div class="w-56">
           <UiSelect v-model="minDuration" label="Duration" :options="DURATION_OPTIONS" />
         </div>
@@ -156,6 +169,10 @@ function formatDuration(seconds: number | null) {
       <UiSectionHeading as="h3" class="mb-4">Timeline</UiSectionHeading>
       <IncidentGantt :timeline="timeline" />
     </UiCard>
+
+    <div class="grid gap-6 lg:grid-cols-2">
+      <IncidentCauseBreakdown :incidents="inRange" @select="toggleCause" />
+    </div>
 
     <UiCard v-if="inRange.some((i) => i.endedAt !== null)">
       <UiSectionHeading as="h3" class="mb-4">Incident duration (MTTR trend)</UiSectionHeading>

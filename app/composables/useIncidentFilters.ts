@@ -1,3 +1,4 @@
+import { isCauseCategory, type CauseCategory } from '#shared/incidentCause'
 import { DEFAULT_INCIDENT_RANGE, isIncidentRange, type IncidentRange } from '#shared/incidentRange'
 
 type Status = 'all' | 'open' | 'resolved'
@@ -31,6 +32,13 @@ export function useIncidentFilters() {
     get: () => Number(read('min')) || 0,
     set: (v) => write('min', v ? String(v) : ''),
   })
+  const cause = computed<CauseCategory | ''>({
+    get: () => {
+      const value = read('cause')
+      return isCauseCategory(value) ? value : ''
+    },
+    set: (v) => write('cause', v),
+  })
   const range = computed<IncidentRange>({
     get: () => {
       const value = read('range')
@@ -46,10 +54,11 @@ export function useIncidentFilters() {
     ...(siteId.value !== '' ? { siteId: siteId.value } : {}),
     ...(status.value !== 'all' ? { status: status.value } : {}),
     ...(minDuration.value ? { minDuration: minDuration.value } : {}),
+    ...(cause.value ? { cause: cause.value } : {}),
     range: range.value,
     ...(range.value === 'custom' && customFrom.value ? { from: `${customFrom.value}Z` } : {}),
     ...(range.value === 'custom' && customTo.value ? { to: `${customTo.value}Z` } : {}),
   }))
 
-  return { siteId, status, minDuration, range, customFrom, customTo, query }
+  return { siteId, status, minDuration, cause, range, customFrom, customTo, query }
 }

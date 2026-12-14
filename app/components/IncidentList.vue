@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { CAUSE_LABELS, classifyCause } from '#shared/incidentCause'
 import type { IncidentListRow, IncidentRow } from '#shared/types'
 
 const props = defineProps<{
@@ -85,7 +86,10 @@ const mttrSeconds = computed(() => {
             >
               {{ incident.siteName || incident.siteUrl }}
             </NuxtLink>
-            <div v-if="incident.cause" class="mt-0.5 truncate text-xs text-tertiary">{{ incident.cause }}</div>
+            <div v-if="incident.cause" class="mt-1 flex min-w-0 items-center gap-2 text-xs text-tertiary">
+              <UiBadge tone="neutral" class="shrink-0 !px-2 !py-0.5">{{ CAUSE_LABELS[classifyCause(incident.cause)] }}</UiBadge>
+              <span class="truncate">{{ incident.cause }}</span>
+            </div>
           </div>
           <UiBadge :tone="incident.endedAt ? 'outline' : 'down'" class="whitespace-nowrap">
             {{ formatDuration(incident.durationSeconds) }}

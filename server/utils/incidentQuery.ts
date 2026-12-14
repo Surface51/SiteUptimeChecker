@@ -1,3 +1,4 @@
+import { isCauseCategory } from '../../shared/incidentCause'
 import { INCIDENT_RANGE_HOURS } from '../../shared/incidentRange'
 import type { IncidentFilter } from './db'
 
@@ -29,6 +30,7 @@ export function parseIncidentFilter(query: Record<string, unknown>): Omit<Incide
   const minDuration = Number(query.minDuration)
   return {
     ...parseWindow(query),
+    cause: isCauseCategory(query.cause) ? query.cause : undefined,
     siteId: siteId !== undefined && Number.isInteger(siteId) ? siteId : undefined,
     status: query.status === 'open' || query.status === 'resolved' ? query.status : undefined,
     minDurationSeconds: Number.isFinite(minDuration) && minDuration > 0 ? Math.floor(minDuration) : undefined,

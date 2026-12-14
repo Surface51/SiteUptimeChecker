@@ -50,6 +50,7 @@ import type {
   SubdomainSource,
   WhoisRecord,
 } from '#shared/types'
+import { causeCategorySql, type CauseCategory } from '../../shared/incidentCause'
 import { matchHosting, matchPlatform } from '../../shared/taxonomy'
 import { mergeNotificationSettings, resolveSettingsForSite } from '../../shared/notificationSettings'
 
@@ -1793,6 +1794,7 @@ export interface IncidentFilter {
   /** Only incidents that started in [from, to); "YYYY-MM-DD HH:MM:SS" UTC. */
   from?: string
   to?: string
+  cause?: CauseCategory
   limit: number
   offset?: number
 }
@@ -1810,6 +1812,10 @@ function buildIncidentWhere(filter: Omit<IncidentFilter, 'limit' | 'offset'>): {
   }
   if (filter.status === 'open') conditions.push('i.ended_at IS NULL')
   if (filter.status === 'resolved') conditions.push('i.ended_at IS NOT NULL')
+  if (filter.cause) {
+    conditions.push(`${causeCategorySql('i.cause')} = ?`)
+    params.push(filter.cause)
+  }
   if (filter.from) {
     conditions.push('i.started_at >= ?')
     params.push(filter.from)

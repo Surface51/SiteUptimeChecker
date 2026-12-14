@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { makeSite, resetDb } from '../helpers/db'
+import { CAUSE_CATEGORIES, classifyCause } from '../../shared/incidentCause'
 import {
   closeOpenIncident,
   countIncidents,
@@ -129,5 +130,29 @@ describe('fleet-wide incidents', () => {
     expect(listAllIncidents({ limit: 50, ...window }).map((r) => r.cause)).toEqual(['b1'])
     expect(countIncidents({ from: window.from })).toBe(2)
     expect(incidentTotals({ to: window.to }).count).toBe(2)
+  })
+
+  it('filters by cause category exactly as classifyCause does', () => {
+    const site = makeSite()
+    const causes = [
+      'Request timed out',
+      'connect ECONNREFUSED 10.0.0.1:443',
+      'getaddrinfo ENOTFOUND a.test',
+      'unable to verify the first certificate',
+      'CERT_HAS_EXPIRED',
+      'certXhas',
+      'HTTP 503',
+      'HTTP 403',
+      'assertion failed: timeout',
+      'Too many redirects',
+      'EAI_AGAIN',
+      null,
+    ]
+    const insert = getDb().prepare('INSERT INTO incidents (site_id, cause) VALUES (?, ?)')
+    for (const cause of causes) insert.run(site.id, cause)
+    for (const category of CAUSE_CATEGORIES) {
+      const got = listAllIncidents({ limit: 50, cause: category }).map((r) => r.cause)
+      expect(got.sort()).toEqual(causes.filter((c) => classifyCause(c) === category).sort())
+    }
   })
 })
