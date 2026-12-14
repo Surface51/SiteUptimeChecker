@@ -104,3 +104,37 @@ export function startHeatmap(incidents: IncidentListRow[]): HeatmapCell[] {
   }
   return [...cells.values()]
 }
+
+/** Incidents on different sites starting this close together are treated as one outage. */
+export const CORRELATION_WINDOW_MINUTES = 5
+
+export interface IncidentCluster {
+  /** Start of the earliest incident. */
+  startedAt: string
+  incidents: IncidentListRow[]
+  siteIds: number[]
+  longestSeconds: number
+}
+
+/**
+ * Groups incidents whose starts fall within the window of the group's first one, keeping groups that
+ * span two or more sites. Newest first.
+ */
+export function correlated(incidents: IncidentListRow[], windowMinutes = CORRELATION_WINDOW_MINUTES): IncidentCluster[] {
+  const sorted = [...incidents].sort((a, b) => parseDbTime(a.startedAt) - parseDbTime(b.startedAt))
+  const groups: IncidentListRow[][] = []
+  for (const i of sorted) {
+    const group = groups.at(-1)
+    if (group && parseDbTime(i.startedAt) - parseDbTime(group[0]!.startedAt) <= windowMinutes * 60_000) group.push(i)
+    else groups.push([i])
+  }
+  return groups
+    .map((group) => ({
+      startedAt: group[0]!.startedAt,
+      incidents: group,
+      siteIds: [...new Set(group.map((i) => i.siteId))],
+      longestSeconds: Math.max(...group.map((i) => i.durationSeconds ?? 0)),
+    }))
+    .filter((c) => c.siteIds.length >= 2)
+    .reverse()
+}

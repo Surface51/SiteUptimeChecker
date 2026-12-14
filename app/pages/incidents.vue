@@ -187,6 +187,7 @@ function formatDuration(seconds: number | null) {
 
     <div class="grid gap-6 lg:grid-cols-2">
       <IncidentHeatmap :incidents="inRange" />
+      <IncidentCorrelations :incidents="inRange" :sites="sites" />
     </div>
 
     <UiCard v-if="inRange.some((i) => i.endedAt !== null)">

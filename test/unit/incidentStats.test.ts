@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { IncidentListRow } from '../../shared/types'
-import { bySite, startHeatmap } from '../../app/utils/incidentStats'
+import { bySite, correlated, startHeatmap } from '../../app/utils/incidentStats'
 
 let id = 0
 /** Times are minutes after 2026-01-01 00:00 UTC (a Thursday). */
@@ -51,5 +51,21 @@ describe('startHeatmap', () => {
       { weekday: 4, hour: 1, count: 1, downSeconds: 60 },
       { weekday: 0, hour: 23, count: 1, downSeconds: 60 },
     ])
+  })
+})
+
+describe('correlated', () => {
+  it('groups different sites starting within 5 minutes, newest first', () => {
+    const clusters = correlated([incident(1, 0, 1), incident(2, 4, 9), incident(1, 100, 101), incident(3, 105, 106)])
+    expect(clusters.map((c) => c.siteIds)).toEqual([[1, 3], [1, 2]])
+    expect(clusters[1]!.longestSeconds).toBe(300)
+  })
+
+  it('measures from the first start, so a 6 minute gap splits', () => {
+    expect(correlated([incident(1, 0, 1), incident(2, 6, 7)])).toEqual([])
+  })
+
+  it('ignores repeat incidents on one site', () => {
+    expect(correlated([incident(1, 0, 1), incident(1, 2, 3)])).toEqual([])
   })
 })
