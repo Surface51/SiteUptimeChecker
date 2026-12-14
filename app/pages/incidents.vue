@@ -47,18 +47,20 @@ watch(filterQuery, () => {
 
 const listQuery = computed(() => ({ ...filterQuery.value, limit: LIMIT, offset: offset.value }))
 
-const { data: page, refresh } = useFetch<IncidentListRow[]>('/api/incidents', {
-  query: listQuery,
-  default: () => [],
-})
-const { data: totals, refresh: refreshTotals } = useFetch<IncidentSummary>('/api/incidents/summary', {
-  query: filterQuery,
-  default: () => ({ count: 0, openCount: 0, mttrSeconds: null, totalDownSeconds: 0, previous: null }),
-})
-
-const { data: timeline, refresh: refreshTimeline } = useFetch<IncidentTimeline>('/api/incidents/timeline', {
-  query: filterQuery,
-})
+// Awaited so the server render has the data: `rows` below is filled by a watcher, which never
+// re-runs on the server, so without this the client hydrates a populated list over an empty one.
+const [
+  { data: page, refresh },
+  { data: totals, refresh: refreshTotals },
+  { data: timeline, refresh: refreshTimeline },
+] = await Promise.all([
+  useFetch<IncidentListRow[]>('/api/incidents', { query: listQuery, default: () => [] }),
+  useFetch<IncidentSummary>('/api/incidents/summary', {
+    query: filterQuery,
+    default: () => ({ count: 0, openCount: 0, mttrSeconds: null, totalDownSeconds: 0, previous: null }),
+  }),
+  useFetch<IncidentTimeline>('/api/incidents/timeline', { query: filterQuery }),
+])
 const inRange = computed(() => (timeline.value ? startedWithin(timeline.value) : []))
 
 // Accumulates pages as "Load more" advances the offset; see the notifications page for why
