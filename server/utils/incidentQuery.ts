@@ -36,3 +36,16 @@ export function parseIncidentFilter(query: Record<string, unknown>): Omit<Incide
     minDurationSeconds: Number.isFinite(minDuration) && minDuration > 0 ? Math.floor(minDuration) : undefined,
   }
 }
+
+/** The equally long window ending where the filter's range starts; null without a start. */
+export function previousWindow(
+  filter: Pick<IncidentFilter, 'from' | 'to'>,
+  now = new Date(),
+): { from: string; to: string } | null {
+  if (!filter.from) return null
+  const ms = (dbTime: string) => new Date(`${dbTime.replace(' ', 'T')}Z`).getTime()
+  const from = ms(filter.from)
+  const length = (filter.to ? ms(filter.to) : now.getTime()) - from
+  if (length <= 0) return null
+  return { from: toDbTime(new Date(from - length)), to: filter.from }
+}

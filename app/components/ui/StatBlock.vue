@@ -21,5 +21,6 @@ defineProps<{
     </span>
     <span class="text-sm text-secondary">{{ label }}</span>
     <span v-if="hint" class="-mt-1 text-xs text-tertiary">{{ hint }}</span>
+    <slot />
   </div>
 </template>

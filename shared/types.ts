@@ -258,6 +258,12 @@ export interface IncidentTotals {
   totalDownSeconds: number
 }
 
+/** Totals for the filtered incidents, plus the equally long window before the chosen range. */
+export interface IncidentSummary extends IncidentTotals {
+  /** Null when the range is unbounded, so there is nothing to compare with. */
+  previous: IncidentTotals | null
+}
+
 /** Incident and maintenance spans overlapping a time window, for the fleet incident timeline. */
 export interface IncidentTimeline {
   from: string

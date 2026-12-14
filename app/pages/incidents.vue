@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { CAUSE_CATEGORIES, CAUSE_LABELS, type CauseCategory } from '#shared/incidentCause'
-import type { IncidentListRow, IncidentTimeline, IncidentTotals } from '#shared/types'
+import type { IncidentListRow, IncidentSummary, IncidentTimeline } from '#shared/types'
 
 useHead({ title: 'Incidents — Site Uptime' })
 
@@ -51,9 +51,9 @@ const { data: page, refresh } = useFetch<IncidentListRow[]>('/api/incidents', {
   query: listQuery,
   default: () => [],
 })
-const { data: totals, refresh: refreshTotals } = useFetch<IncidentTotals>('/api/incidents/summary', {
+const { data: totals, refresh: refreshTotals } = useFetch<IncidentSummary>('/api/incidents/summary', {
   query: filterQuery,
-  default: () => ({ count: 0, openCount: 0, mttrSeconds: null, totalDownSeconds: 0 }),
+  default: () => ({ count: 0, openCount: 0, mttrSeconds: null, totalDownSeconds: 0, previous: null }),
 })
 
 const { data: timeline, refresh: refreshTimeline } = useFetch<IncidentTimeline>('/api/incidents/timeline', {
@@ -155,14 +155,24 @@ function formatDuration(seconds: number | null) {
     </UiCard>
 
     <div class="grid grid-cols-2 gap-6 lg:grid-cols-4">
-      <UiStatBlock label="Incidents" :value="totals?.count ?? 0" />
+      <UiStatBlock label="Incidents" :value="totals?.count ?? 0">
+        <FleetDelta v-if="totals?.previous" mode="count" :current="totals.count" :previous="totals.previous.count" />
+      </UiStatBlock>
       <UiStatBlock
         label="Open now"
         :value="totals?.openCount ?? 0"
         :value-class="totals?.openCount ? 'text-down' : undefined"
       />
-      <UiStatBlock label="MTTR" :value="formatDuration(totals?.mttrSeconds ?? null)" />
-      <UiStatBlock label="Total downtime" :value="formatDuration(totals?.totalDownSeconds ?? 0)" />
+      <UiStatBlock label="MTTR" :value="formatDuration(totals?.mttrSeconds ?? null)">
+        <FleetDelta v-if="totals?.previous" :current="totals.mttrSeconds" :previous="totals.previous.mttrSeconds" />
+      </UiStatBlock>
+      <UiStatBlock label="Total downtime" :value="formatDuration(totals?.totalDownSeconds ?? 0)">
+        <FleetDelta
+          v-if="totals?.previous"
+          :current="totals.totalDownSeconds"
+          :previous="totals.previous.totalDownSeconds"
+        />
+      </UiStatBlock>
     </div>
 
     <UiCard v-if="timeline">
