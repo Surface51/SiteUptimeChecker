@@ -181,6 +181,7 @@ function formatDuration(seconds: number | null) {
     </UiCard>
 
     <div class="grid gap-6 lg:grid-cols-2">
+      <IncidentSiteRanking :incidents="inRange" @select="siteId = $event" />
       <IncidentCauseBreakdown :incidents="inRange" @select="toggleCause" />
     </div>
 

@@ -29,3 +29,54 @@ export function byCause(incidents: IncidentListRow[]): CauseStats[] {
   }
   return [...stats.values()].sort((a, b) => b.count - a.count || b.downSeconds - a.downSeconds)
 }
+
+/** A new incident this soon after the same site recovered counts as a flap. */
+export const FLAP_GAP_MINUTES = 30
+/** This many flaps marks a site as flapping. */
+export const FLAPPING_MIN_FLAPS = 2
+
+export interface SiteIncidentStats {
+  siteId: number
+  siteName: string | null
+  siteUrl: string
+  count: number
+  downSeconds: number
+  /** Mean over resolved incidents; null when none have resolved. */
+  mttrSeconds: number | null
+  longestSeconds: number
+  flaps: number
+  flapping: boolean
+}
+
+/** Per-site incident figures, most downtime first. */
+export function bySite(incidents: IncidentListRow[]): SiteIncidentStats[] {
+  const groups = new Map<number, IncidentListRow[]>()
+  for (const i of incidents) {
+    const list = groups.get(i.siteId)
+    if (list) list.push(i)
+    else groups.set(i.siteId, [i])
+  }
+
+  const stats = [...groups.values()].map((list) => {
+    list.sort((a, b) => parseDbTime(a.startedAt) - parseDbTime(b.startedAt))
+    const resolved = list.filter((i) => i.endedAt !== null)
+    const flaps = list.filter((i, n) => {
+      const previousEnd = list[n - 1]?.endedAt
+      return !!previousEnd && parseDbTime(i.startedAt) - parseDbTime(previousEnd) <= FLAP_GAP_MINUTES * 60_000
+    }).length
+    const seconds = (rows: IncidentListRow[]) => rows.reduce((sum, i) => sum + (i.durationSeconds ?? 0), 0)
+    const { siteId, siteName, siteUrl } = list[0]!
+    return {
+      siteId,
+      siteName,
+      siteUrl,
+      count: list.length,
+      downSeconds: seconds(list),
+      mttrSeconds: resolved.length ? Math.round(seconds(resolved) / resolved.length) : null,
+      longestSeconds: Math.max(...list.map((i) => i.durationSeconds ?? 0)),
+      flaps,
+      flapping: flaps >= FLAPPING_MIN_FLAPS,
+    }
+  })
+  return stats.sort((a, b) => b.downSeconds - a.downSeconds || b.count - a.count)
+}
