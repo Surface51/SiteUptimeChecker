@@ -80,3 +80,27 @@ export function bySite(incidents: IncidentListRow[]): SiteIncidentStats[] {
   })
   return stats.sort((a, b) => b.downSeconds - a.downSeconds || b.count - a.count)
 }
+
+export interface HeatmapCell {
+  /** 0 is Sunday. */
+  weekday: number
+  hour: number
+  count: number
+  /** Total duration of the incidents that started in this cell. */
+  downSeconds: number
+}
+
+/** Incident starts by UTC weekday and hour; only cells with incidents. */
+export function startHeatmap(incidents: IncidentListRow[]): HeatmapCell[] {
+  const cells = new Map<number, HeatmapCell>()
+  for (const i of incidents) {
+    const start = new Date(parseDbTime(i.startedAt))
+    const weekday = start.getUTCDay()
+    const hour = start.getUTCHours()
+    let cell = cells.get(weekday * 24 + hour)
+    if (!cell) cells.set(weekday * 24 + hour, (cell = { weekday, hour, count: 0, downSeconds: 0 }))
+    cell.count += 1
+    cell.downSeconds += i.durationSeconds ?? 0
+  }
+  return [...cells.values()]
+}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { IncidentListRow } from '../../shared/types'
-import { bySite } from '../../app/utils/incidentStats'
+import { bySite, startHeatmap } from '../../app/utils/incidentStats'
 
 let id = 0
 /** Times are minutes after 2026-01-01 00:00 UTC (a Thursday). */
@@ -35,5 +35,21 @@ describe('bySite', () => {
   it('marks a site flapping at two flaps, in any input order', () => {
     const [site] = bySite([incident(1, 20, 21), incident(1, 0, 1), incident(1, 40, 41)])
     expect(site).toMatchObject({ flaps: 2, flapping: true })
+  })
+})
+
+describe('startHeatmap', () => {
+  it('buckets starts by UTC weekday and hour', () => {
+    const cells = startHeatmap([
+      incident(1, 0, 1),
+      incident(2, 59, 61),
+      incident(1, 60, 61),
+      incident(1, 3 * 1440 + 23 * 60, 3 * 1440 + 23 * 60 + 1),
+    ])
+    expect(cells).toEqual([
+      { weekday: 4, hour: 0, count: 2, downSeconds: 180 },
+      { weekday: 4, hour: 1, count: 1, downSeconds: 60 },
+      { weekday: 0, hour: 23, count: 1, downSeconds: 60 },
+    ])
   })
 })

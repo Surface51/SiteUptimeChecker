@@ -185,6 +185,10 @@ function formatDuration(seconds: number | null) {
       <IncidentCauseBreakdown :incidents="inRange" @select="toggleCause" />
     </div>
 
+    <div class="grid gap-6 lg:grid-cols-2">
+      <IncidentHeatmap :incidents="inRange" />
+    </div>
+
     <UiCard v-if="inRange.some((i) => i.endedAt !== null)">
       <UiSectionHeading as="h3" class="mb-4">Incident duration (MTTR trend)</UiSectionHeading>
       <IncidentDurationBar :incidents="inRange" :limit="0" />
