@@ -16,6 +16,17 @@ export function statusRank(status: CheckStatus | null | undefined): number {
   }
 }
 
+export type SiteState = CheckStatus | 'paused' | 'maintenance' | 'unknown'
+
+/** What to show for a site right now: paused and maintenance override the last check. */
+export function siteState(site: SiteSummary): SiteState {
+  if (!site.enabled) return 'paused'
+  if (site.inMaintenance) return 'maintenance'
+  return site.latestCheck?.status ?? 'unknown'
+}
+
+export const siteName = (site: Pick<SiteSummary, 'name' | 'url'>) => site.name || siteHostname(site)
+
 export interface StatusCounts {
   up: number
   degraded: number

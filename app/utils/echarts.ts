@@ -9,6 +9,7 @@ import {
   GaugeChart,
   HeatmapChart,
   LineChart,
+  MapChart,
   ParallelChart,
   PieChart,
   RadarChart,
@@ -21,6 +22,7 @@ import {
 import {
   CalendarComponent,
   DataZoomComponent,
+  GeoComponent,
   GridComponent,
   LegendComponent,
   MarkAreaComponent,
@@ -32,6 +34,7 @@ import {
   VisualMapComponent,
 } from 'echarts/components'
 import type { CheckStatus } from '#shared/types'
+import type { SiteState } from './fleetStats'
 
 echarts.use([
   CanvasRenderer,
@@ -50,6 +53,8 @@ echarts.use([
   FunnelChart,
   ParallelChart,
   CustomChart,
+  MapChart,
+  GeoComponent,
   GridComponent,
   TooltipComponent,
   LegendComponent,
@@ -186,6 +191,12 @@ export function statusColor(status: CheckStatus | null | undefined): string {
   }
 }
 
+export function stateColor(state: SiteState): string {
+  if (state === 'maintenance') return chartColors.maint
+  if (state === 'paused' || state === 'unknown') return chartColors.neutral
+  return statusColor(state)
+}
+
 // Series colors for multi-site comparisons (up to 6). Call it inside a computed —
 // returning a fresh array each time keeps it reactive to theme changes.
 export function comparePalette(): string[] {
@@ -243,6 +254,7 @@ function makeTheme(p: ChartPalette) {
     categoryAxis: axis,
     valueAxis: axis,
     timeAxis: axis,
+    logAxis: axis,
     singleAxis: axis,
     parallelAxis: { ...axis, nameTextStyle: { color: p.text, fontSize: 11, fontFamily: FONT } },
     line: { itemStyle: { color: p.accent }, lineStyle: { color: p.accent } },
@@ -256,5 +268,26 @@ echarts.registerTheme('uptime-dark', makeTheme(DARK_PALETTE))
 // Loosely-typed option object — full ComposeOption typing across this many chart/component
 // types adds more friction than value here; call sites still get autocomplete via literals.
 export type EChartsOption = Record<string, any>
+
+let worldMap: Promise<void> | null = null
+
+/**
+ * Loads and registers the `world` map once per page load. Regions are keyed by ISO 3166-1
+ * alpha-2 code (the `iso` property), matching the `country` column of the access logs.
+ * The shapes are Natural Earth 1:50m (public domain), rounded to 0.1 degrees.
+ */
+export function ensureWorldMap(): Promise<void> {
+  worldMap ??= fetch('/geo/world.json')
+    .then((res) => {
+      if (!res.ok) throw new Error(`world map: HTTP ${res.status}`)
+      return res.json()
+    })
+    .then((geoJson) => echarts.registerMap('world', geoJson))
+    .catch((err) => {
+      worldMap = null
+      throw err
+    })
+  return worldMap
+}
 
 export { echarts }
