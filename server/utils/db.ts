@@ -19,6 +19,7 @@ import type {
   FleetDailyPerformance,
   FleetEvent,
   FleetHourly,
+  FleetStatusHour,
   FleetPerfDay,
   FleetPhaseAverages,
   FleetSiteLighthouse,
@@ -1490,6 +1491,23 @@ export function getFleetHourlyP95(days: number): FleetHourly[] {
     times = []
   })
   return sites
+}
+
+/** Worst status per enabled site per UTC hour over the last `hours` hours. */
+export function getFleetStatusHours(hours: number): FleetStatusHour[] {
+  return getDb()
+    .prepare(
+      `SELECT c.site_id AS siteId,
+              strftime('%Y-%m-%d %H:00:00', c.checked_at) AS hour,
+              CASE MAX(CASE c.status WHEN 'down' THEN 2 WHEN 'degraded' THEN 1 ELSE 0 END)
+                WHEN 2 THEN 'down' WHEN 1 THEN 'degraded' ELSE 'up'
+              END AS status
+       FROM checks c JOIN sites s ON s.id = c.site_id
+       WHERE s.enabled = 1 AND c.checked_at >= datetime('now', ?)
+       GROUP BY c.site_id, hour
+       ORDER BY hour, c.site_id`,
+    )
+    .all(`-${hours} hours`) as FleetStatusHour[]
 }
 
 /** Incidents, maintenance windows and content changes within the last `days` UTC days. */

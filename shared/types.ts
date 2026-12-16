@@ -198,6 +198,30 @@ export interface StatusTick {
   status: CheckStatus
 }
 
+/** Human traffic from one country to one monitored site over the requested window. */
+export interface FleetVisitorRow {
+  siteId: number
+  /** ISO 3166-1 alpha-2, or null when the client IP couldn't be located. */
+  country: string | null
+  requests: number
+  visitors: number
+}
+
+export interface FleetVisitors {
+  hours: number
+  /** False when the log database can't be read (not set up, or detached for an ingest). */
+  available: boolean
+  rows: FleetVisitorRow[]
+}
+
+/** The worst check status each site had in one UTC hour. */
+export interface FleetStatusHour {
+  siteId: number
+  /** "YYYY-MM-DD HH:00:00", UTC. */
+  hour: string
+  status: CheckStatus
+}
+
 export interface SiteSummary extends Site {
   latestCheck: CheckRow | null
   uptime24h: number | null

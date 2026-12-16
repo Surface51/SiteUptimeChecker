@@ -1,4 +1,4 @@
-import { rangeParams, sanitizeLogRows, serverIdsClause, type LogScope } from '../apiHelpers'
+import { rangeParams, sanitizeLogRows, serverIdsClause, type LogScope, type LogTimeRange } from '../apiHelpers'
 import { queryLogs } from '../logDb'
 
 export async function visitorCountries(scope: LogScope) {
@@ -13,6 +13,22 @@ export async function visitorCountries(scope: LogScope) {
     rangeParams(scope),
   )
   return sanitizeLogRows(rows)
+}
+
+/** Human requests per log slug and country across every ingested server, for the fleet map.
+ * Rows with no country are kept (as null) so per-site request totals stay complete. */
+export async function fleetVisitorCountries(range: LogTimeRange) {
+  const rows = await queryLogs(
+    `SELECT s.name AS slug, a.country AS country, count(*) AS requests,
+            approx_count_distinct(a.client_ip) AS visitors
+     FROM access_log a
+     JOIN servers sv ON sv.server_id = a.server_id
+     JOIN sites s ON s.site_id = sv.site_id
+     WHERE a.ts BETWEEN $from AND $to AND NOT a.is_bot
+     GROUP BY s.name, a.country`,
+    rangeParams(range),
+  )
+  return sanitizeLogRows(rows) as { slug: string; country: string | null; requests: number; visitors: number }[]
 }
 
 // Bots are excluded from browser/OS breakdowns: they'd otherwise dominate, and a crawler's
