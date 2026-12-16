@@ -18,35 +18,43 @@
   },
   "dependencies": {
     "@duckdb/node-api": "^1.5.5-r.4",
-    "@tailwindcss/vite": "^4.3.3",
+    "@tailwindcss/vite": "^4.3.5",
     "better-sqlite3": "^12.11.1",
     "chokidar": "^5.0.0",
-    "chrome-launcher": "^1.2.1",
-    "crawler-user-agents": "^1.60.0",
+    "chrome-launcher": "^1.2.3",
+    "crawler-user-agents": "^1.95.0",
     "diff": "^9.0.0",
     "echarts": "^6.1.0",
     "geoip-lite": "^2.0.3",
-    "isbot": "^5.2.1",
-    "lighthouse": "^13.4.0",
+    "isbot": "^5.2.6",
+    "lighthouse": "^13.8.0",
     "luxon": "^3.7.2",
-    "node-html-parser": "^9.0.7",
+    "node-html-parser": "^9.0.22",
     "nuxt": "^4.4.8",
     "nuxt-anime": "^0.1.13",
-    "playwright": "^1.61.1",
+    "playwright": "^1.66.0",
     "tailwindcss": "^4.3.3",
-    "ua-parser-js": "^1.0.41",
-    "vue": "^3.5.39",
-    "vue-echarts": "^8.0.1",
-    "vue-router": "^5.1.0",
+    "ua-parser-js": "^1.0.42",
+    "vue": "^3.5.47",
+    "vue-echarts": "^8.4.0",
+    "vue-router": "^5.7.2",
     "whoiser": "^2.0.0-beta.10"
   },
   "devDependencies": {
     "@types/better-sqlite3": "^7.6.13",
     "@types/geoip-lite": "^1.4.4",
-    "@types/luxon": "^3.7.5",
-    "esbuild": "^0.28.1",
+    "@types/luxon": "^3.7.6",
+    "esbuild": "^0.28.2",
     "typescript": "^5.9.3",
-    "vitest": "^4.1.10",
-    "vue-tsc": "^3.3.7"
+    "vitest": "^4.1.12",
+    "vue-tsc": "^3.4.2"
+  },
+  "overrides": {
+    "readdir-glob": {
+      "minimatch": "^11.0.13"
+    },
+    "@mapbox/node-pre-gyp": {
+      "tar": "^8.1.9"
+    }
   }
 }
