@@ -1,6 +1,6 @@
 import { createError } from 'h3'
 import type { BaselineMode, NotificationOverrides } from '#shared/types'
-import { HOSTINGS, PLATFORMS, matchHosting, matchPlatform, type Hosting, type Platform } from '../../shared/taxonomy'
+import { HOSTING_MAX_LENGTH, PLATFORMS, matchPlatform, normalizeHosting, type Hosting, type Platform } from '../../shared/taxonomy'
 import { normalizeLogSlug } from './logs/slug'
 import { parseNotificationOverrides } from './notificationSettings'
 import { normalizeSiteUrl } from './url'
@@ -242,8 +242,8 @@ export function parseSiteSettings(body: Record<string, unknown>, opts: { partial
   // --- Taxonomies ---
   if (want('hosting')) {
     const s = trimOrNull(b.hosting)
-    const v = s === null ? null : matchHosting(s)
-    if (s !== null && v === null) bad(`Hosting must be one of: ${HOSTINGS.join(', ')}`)
+    const v = s === null ? null : normalizeHosting(s)
+    if (s !== null && v === null) bad(`Hosting must be a name of up to ${HOSTING_MAX_LENGTH} characters`)
     out.hosting = v
   }
   if (want('platform')) {

@@ -112,6 +112,7 @@ const share = (requests: number) =>
         <span class="text-xs text-tertiary">
           {{ loading ? 'Loading…' : `${formatCount(summary.totalRequests)} human requests` }}
         </span>
+        <slot name="actions" />
       </template>
     </UiSectionHeading>
 

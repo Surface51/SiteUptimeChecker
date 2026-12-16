@@ -1,4 +1,4 @@
-import type { FleetStatusHour, FleetVisitorRow } from '#shared/types'
+import type { FleetVisitorRow } from '#shared/types'
 
 export interface CountryTraffic {
   country: string
@@ -52,26 +52,4 @@ export function summarizeVisitors(rows: FleetVisitorRow[], siteIds: Set<number>,
     totalRequests,
     totalVisitors,
   }
-}
-
-export interface StatusHourCount {
-  hour: string
-  up: number
-  degraded: number
-  down: number
-}
-
-/** How many of the sites on screen were up, degraded or down in each hour. */
-export function countStatusHours(cells: FleetStatusHour[], siteIds: Set<number>): StatusHourCount[] {
-  const hours = new Map<string, StatusHourCount>()
-  for (const cell of cells) {
-    if (!siteIds.has(cell.siteId)) continue
-    let entry = hours.get(cell.hour)
-    if (!entry) {
-      entry = { hour: cell.hour, up: 0, degraded: 0, down: 0 }
-      hours.set(cell.hour, entry)
-    }
-    entry[cell.status]++
-  }
-  return [...hours.values()].sort((a, b) => a.hour.localeCompare(b.hour))
 }

@@ -7,7 +7,6 @@ import {
   getFleetHourlyP95,
   getFleetLighthouse,
   getFleetPhaseAverages,
-  getFleetStatusHours,
   getSite,
   updateSite,
 } from '../../server/utils/db'
@@ -116,19 +115,5 @@ describe('performance budgets', () => {
     updateSite(site.id, parseSiteSettings({ budgetP95Ms: null }, { partial: true }))
     expect(getSite(site.id)).toMatchObject({ budgetP95Ms: null, budgetLighthouse: 90 })
     expect(() => parseSiteSettings({ budgetLighthouse: 101 }, { partial: true })).toThrow()
-  })
-})
-
-describe('getFleetStatusHours', () => {
-  it('keeps the worst status per site and hour, within the window', () => {
-    const site = makeSite()
-    const add = getDb().prepare(`INSERT INTO checks (site_id, status, checked_at) VALUES (?, ?, datetime('now', ?))`)
-    add.run(site.id, 'up', '-0 seconds')
-    add.run(site.id, 'down', '-0 seconds')
-    add.run(site.id, 'degraded', '-0 seconds')
-    add.run(site.id, 'down', '-30 hours')
-    const cells = getFleetStatusHours(24)
-    expect(cells).toHaveLength(1)
-    expect(cells[0]).toMatchObject({ siteId: site.id, status: 'down' })
   })
 })

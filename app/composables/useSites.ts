@@ -1,10 +1,9 @@
 import type { SiteSummary } from '#shared/types'
 
 export function useSites() {
-  const request = useFetch<SiteSummary[]>('/api/sites', {
+  const { data, error, pending, refresh } = useFetch<SiteSummary[]>('/api/sites', {
     default: () => [],
   })
-  const { data, error, pending, refresh } = request
 
   usePoll(() => refresh())
 
@@ -18,6 +17,5 @@ export function useSites() {
     await refresh()
   }
 
-  // `ready` is for pages that must have the sites before rendering on the server.
-  return { sites: data, error, pending, refresh, addSite, removeSite, ready: Promise.resolve(request) }
+  return { sites: data, error, pending, refresh, addSite, removeSite }
 }

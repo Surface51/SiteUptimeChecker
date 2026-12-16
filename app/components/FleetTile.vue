@@ -2,7 +2,7 @@
 import type { SiteSummary } from '#shared/types'
 import { siteHostname } from '~/utils/fleetStats'
 
-const props = defineProps<{ site: SiteSummary; large?: boolean; pinnable?: boolean }>()
+const props = defineProps<{ site: SiteSummary; pinnable?: boolean }>()
 defineEmits<{ 'toggle-pin': [] }>()
 
 type TileState = 'up' | 'degraded' | 'down' | 'paused' | 'maintenance' | 'unknown'
@@ -47,19 +47,19 @@ const response = computed(() => {
   <div class="relative">
     <NuxtLink
       :to="`/sites/${site.id}`"
-      class="flex h-full flex-col rounded-md border border-l-4 border-border-default no-underline transition-shadow hover:shadow-md"
-      :class="[tone[state].box, large ? 'gap-3 p-4' : 'gap-2 p-3']"
+      class="flex h-full flex-col gap-2 p-3 rounded-md border border-l-4 border-border-default no-underline transition-shadow hover:shadow-md"
+      :class="tone[state].box"
     >
       <div class="flex items-start justify-between gap-2" :class="pinnable ? 'pr-6' : ''">
         <span class="flex min-w-0 items-center gap-1.5">
           <PlatformIcon
             v-if="site.platform"
             :platform="site.platform"
-            :size="large ? 20 : 14"
+            :size="14"
             class="text-tertiary"
             :title="site.platform"
           />
-          <span class="min-w-0 truncate font-medium text-primary" :class="large ? 'text-lg' : 'text-sm'">
+          <span class="min-w-0 truncate text-sm font-medium text-primary">
             {{ site.name || siteHostname(site) }}
           </span>
         </span>
@@ -67,13 +67,13 @@ const response = computed(() => {
       </div>
 
       <div class="flex items-baseline justify-between gap-2">
-        <span class="font-medium" :class="[tone[state].label, large ? 'text-base' : 'text-xs']">
+        <span class="text-xs font-medium" :class="tone[state].label">
           {{ stateLabel[state] }}
         </span>
-        <span class="text-tertiary" :class="large ? 'text-base' : 'text-xs'">{{ response }}</span>
+        <span class="text-xs text-tertiary">{{ response }}</span>
       </div>
 
-      <div v-if="ticks.length" class="flex items-stretch gap-px" :class="large ? 'h-3' : 'h-2'" aria-hidden="true">
+      <div v-if="ticks.length" class="flex h-2 items-stretch gap-px" aria-hidden="true">
         <span
           v-for="(tick, i) in ticks"
           :key="i"

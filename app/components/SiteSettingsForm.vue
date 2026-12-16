@@ -29,12 +29,32 @@ const methodOptions = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS
   label: m,
   value: m,
 }))
-const hostingOptions = [{ label: '— None —', value: '' }, ...HOSTINGS.map((h) => ({ label: h, value: h }))]
 const platformOptions = [{ label: '— None —', value: '' }, ...PLATFORMS.map((p) => ({ label: p, value: p }))]
 const baselineOptions = [
   { label: 'Fixed threshold', value: 'fixed' },
   { label: 'Adaptive (7-day p95 × 2)', value: 'adaptive' },
 ]
+
+// Hosting takes new names: "Add new…" swaps in a text box, and saving the site adds the name.
+const ADD_HOSTING = '__add__'
+const { data: hostings } = useFetch<string[]>('/api/hostings', { default: () => [...HOSTINGS] })
+const addingHosting = ref(false)
+const hostingOptions = computed(() => {
+  const names = new Set(hostings.value)
+  if (!addingHosting.value && model.value.hosting) names.add(model.value.hosting)
+  return [
+    { label: '— None —', value: '' },
+    ...[...names].map((h) => ({ label: h, value: h })),
+    { label: 'Add new…', value: ADD_HOSTING },
+  ]
+})
+const hostingChoice = computed({
+  get: () => (addingHosting.value ? ADD_HOSTING : model.value.hosting),
+  set: (v: string) => {
+    addingHosting.value = v === ADD_HOSTING
+    model.value = { ...model.value, hosting: addingHosting.value ? '' : v }
+  },
+})
 
 // Convenience two-way helpers so the template stays flat.
 function field<K extends keyof SiteSettingsPayload>(key: K) {
@@ -122,7 +142,10 @@ const hasStoredPass = computed(() => props.site?.hasAuthPass ?? false)
     </template>
 
     <div class="flex flex-wrap gap-4">
-      <div class="sm:w-56"><UiSelect v-model="field('hosting').value" label="Hosting" :options="hostingOptions" /></div>
+      <div class="sm:w-56"><UiSelect v-model="hostingChoice" label="Hosting" :options="hostingOptions" /></div>
+      <div v-if="addingHosting" class="sm:w-56">
+        <UiInput v-model="field('hosting').value" label="New hosting name" />
+      </div>
       <div class="sm:w-56"><UiSelect v-model="field('platform').value" label="Platform" :options="platformOptions" /></div>
     </div>
 

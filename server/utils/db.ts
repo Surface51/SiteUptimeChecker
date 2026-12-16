@@ -19,7 +19,6 @@ import type {
   FleetDailyPerformance,
   FleetEvent,
   FleetHourly,
-  FleetStatusHour,
   FleetPerfDay,
   FleetPhaseAverages,
   FleetSiteLighthouse,
@@ -52,7 +51,7 @@ import type {
   WhoisRecord,
 } from '#shared/types'
 import { causeCategorySql, type CauseCategory } from '../../shared/incidentCause'
-import { matchHosting, matchPlatform } from '../../shared/taxonomy'
+import { HOSTINGS, matchHosting, matchPlatform, normalizeHosting } from '../../shared/taxonomy'
 import { mergeNotificationSettings, resolveSettingsForSite } from '../../shared/notificationSettings'
 
 const DATA_DIR = process.env.UPTIME_DATA_DIR ?? join(process.cwd(), '.data')
@@ -611,7 +610,7 @@ function mapSite(row: SiteRow): Site {
     tags: getTagsForSite(row.id),
     logSlug: row.log_slug,
     pinned: !!row.pinned,
-    hosting: matchHosting(row.hosting),
+    hosting: row.hosting,
     platform: matchPlatform(row.platform),
     budgetP95Ms: row.budget_p95_ms,
     budgetLighthouse: row.budget_lighthouse,
@@ -858,7 +857,18 @@ const SITE_SETTINGS_COLUMNS: Record<string, string> = {
   budgetLighthouse: 'budget_lighthouse',
 }
 
+/** Built-in hosting providers, then any other names sites are currently saved with. */
+export function listHostings(): string[] {
+  const rows = getDb().prepare('SELECT DISTINCT hosting FROM sites WHERE hosting IS NOT NULL').all() as {
+    hosting: string
+  }[]
+  const builtIn: readonly string[] = HOSTINGS
+  const custom = rows.map((r) => r.hosting).filter((h) => !builtIn.includes(h))
+  return [...HOSTINGS, ...custom.sort((a, b) => a.localeCompare(b))]
+}
+
 function toSiteDbValue(key: string, value: unknown): unknown {
+  if (key === 'hosting') return normalizeHosting(value, listHostings())
   if (key === 'requestHeaders' || key === 'notificationOverrides') return value == null ? null : JSON.stringify(value)
   if (key === 'followRedirects' || key === 'fetchMissingIntermediates' || key === 'contentWatch' || key === 'seoEnabled')
     return value ? 1 : 0
@@ -1491,23 +1501,6 @@ export function getFleetHourlyP95(days: number): FleetHourly[] {
     times = []
   })
   return sites
-}
-
-/** Worst status per enabled site per UTC hour over the last `hours` hours. */
-export function getFleetStatusHours(hours: number): FleetStatusHour[] {
-  return getDb()
-    .prepare(
-      `SELECT c.site_id AS siteId,
-              strftime('%Y-%m-%d %H:00:00', c.checked_at) AS hour,
-              CASE MAX(CASE c.status WHEN 'down' THEN 2 WHEN 'degraded' THEN 1 ELSE 0 END)
-                WHEN 2 THEN 'down' WHEN 1 THEN 'degraded' ELSE 'up'
-              END AS status
-       FROM checks c JOIN sites s ON s.id = c.site_id
-       WHERE s.enabled = 1 AND c.checked_at >= datetime('now', ?)
-       GROUP BY c.site_id, hour
-       ORDER BY hour, c.site_id`,
-    )
-    .all(`-${hours} hours`) as FleetStatusHour[]
 }
 
 /** Incidents, maintenance windows and content changes within the last `days` UTC days. */

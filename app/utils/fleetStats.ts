@@ -128,6 +128,24 @@ export function soonestExpiryDays(sites: SiteSummary[]): number | null {
   return present.length ? Math.min(...present) : null
 }
 
+export type ExpiryKind = 'ssl' | 'domain'
+
+/** Sites with a known certificate or domain expiry, soonest first. */
+export function expiryWatch(sites: SiteSummary[], kind: ExpiryKind): { site: SiteSummary; days: number }[] {
+  return sites
+    .flatMap((site) => {
+      const days = kind === 'ssl' ? site.latestCheck?.sslDaysRemaining : site.domainDaysRemaining
+      return days === null || days === undefined ? [] : [{ site, days }]
+    })
+    .sort((a, b) => a.days - b.days)
+}
+
+/** Under a week (or already expired) is critical; under EXPIRY_WARNING_DAYS is a warning. */
+export function expiryLevel(days: number): 'down' | 'degraded' | 'up' {
+  if (days < 7) return 'down'
+  return days < EXPIRY_WARNING_DAYS ? 'degraded' : 'up'
+}
+
 export function formatPct(v: number | null) {
   return v === null ? '—' : `${v.toFixed(2)}%`
 }

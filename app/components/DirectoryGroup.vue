@@ -20,7 +20,6 @@ const props = withDefaults(
     collapsed: boolean
     /** `cards` is the detailed SiteCard, `tiles` a compact FleetTile, `list` the row layout. */
     view?: 'list' | 'tiles' | 'cards'
-    large?: boolean
     /** Tags currently filtering the dashboard, highlighted on the cards. */
     activeFilterTags?: string[]
   }>(),
@@ -106,18 +105,12 @@ function rowState(site: SiteSummary) {
 
     <div
       v-else-if="!collapsed && view === 'tiles'"
-      class="grid border-t border-border-default p-4"
-      :class="
-        large
-          ? 'grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-4'
-          : 'grid-cols-[repeat(auto-fill,minmax(160px,1fr))] gap-3'
-      "
+      class="grid grid-cols-[repeat(auto-fill,minmax(160px,1fr))] gap-3 border-t border-border-default p-4"
     >
       <FleetTile
         v-for="site in sites"
         :key="site.id"
         :site="site"
-        :large="large"
         pinnable
         @toggle-pin="$emit('toggle-pin', site)"
       />

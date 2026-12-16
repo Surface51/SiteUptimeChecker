@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { countStatusHours, summarizeVisitors } from '../../app/utils/fleetVisitors'
+import { expiryLevel, expiryWatch } from '../../app/utils/fleetStats'
+import { summarizeVisitors } from '../../app/utils/fleetVisitors'
+import type { SiteSummary } from '../../shared/types'
 import { clampHours } from '../../server/utils/fleetQuery'
 
 describe('summarizeVisitors', () => {
@@ -26,29 +28,26 @@ describe('summarizeVisitors', () => {
   })
 })
 
-describe('countStatusHours', () => {
-  it('counts sites per status per hour, in time order', () => {
-    const counts = countStatusHours(
-      [
-        { siteId: 1, hour: '2026-01-01 02:00:00', status: 'down' },
-        { siteId: 1, hour: '2026-01-01 01:00:00', status: 'up' },
-        { siteId: 2, hour: '2026-01-01 01:00:00', status: 'degraded' },
-        { siteId: 9, hour: '2026-01-01 01:00:00', status: 'down' },
-      ],
-      new Set([1, 2]),
-    )
-    expect(counts).toEqual([
-      { hour: '2026-01-01 01:00:00', up: 1, degraded: 1, down: 0 },
-      { hour: '2026-01-01 02:00:00', up: 0, degraded: 0, down: 1 },
-    ])
-  })
-})
-
 describe('clampHours', () => {
   it('defaults to a day and stays within 1..168', () => {
     expect(clampHours(undefined)).toBe(24)
     expect(clampHours('abc')).toBe(24)
     expect(clampHours('0.2')).toBe(1)
     expect(clampHours('9999')).toBe(168)
+  })
+})
+
+describe('expiryWatch', () => {
+  const site = (id: number, sslDaysRemaining: number | null, domainDaysRemaining: number | null) =>
+    ({ id, latestCheck: { sslDaysRemaining }, domainDaysRemaining }) as unknown as SiteSummary
+  const sites = [site(1, 40, 5), site(2, null, 400), site(3, -2, null)]
+
+  it('lists known certificate or domain expiries soonest first', () => {
+    expect(expiryWatch(sites, 'ssl').map((w) => w.site.id)).toEqual([3, 1])
+    expect(expiryWatch(sites, 'domain').map((w) => w.site.id)).toEqual([1, 2])
+  })
+
+  it('grades by the week and warning thresholds', () => {
+    expect([6, 7, 29, 30].map(expiryLevel)).toEqual(['down', 'degraded', 'degraded', 'up'])
   })
 })

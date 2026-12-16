@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { makeSite, resetDb } from '../helpers/db'
-import { addSiteTag, backfillTaxonomyFromTags, getDb, getSite, getTagsForSite, listAllTagNames, updateSite } from '../../server/utils/db'
+import { addSiteTag, backfillTaxonomyFromTags, getDb, getSite, listHostings, getTagsForSite, listAllTagNames, updateSite } from '../../server/utils/db'
 import { parseSiteSettings } from '../../server/utils/siteSettings'
 
 beforeEach(resetDb)
@@ -37,7 +37,23 @@ describe('parseSiteSettings taxonomy', () => {
   })
 
   it('rejects unknown values', () => {
-    expect(() => parseSiteSettings({ hosting: 'Heroku' }, { partial: true })).toThrow()
+    expect(parseSiteSettings({ hosting: '  Fly   io ' }, { partial: true })).toEqual({ hosting: 'Fly io' })
+    expect(() => parseSiteSettings({ hosting: 'x'.repeat(41) }, { partial: true })).toThrow()
+    expect(() => parseSiteSettings({ hosting: 'unassigned' }, { partial: true })).toThrow()
     expect(() => parseSiteSettings({ platform: 'Rails' }, { partial: true })).toThrow()
+  })
+})
+
+describe('added hosting names', () => {
+  it('are offered once a site uses one, reuse its spelling, and go when unused', () => {
+    const a = makeSite()
+    const b = makeSite({ url: 'https://b.example.com' })
+    updateSite(a.id, { hosting: 'Linode' })
+    updateSite(b.id, { hosting: 'linode' })
+    expect(getSite(b.id)!.hosting).toBe('Linode')
+    expect(listHostings().filter((h) => h.toLowerCase() === 'linode')).toEqual(['Linode'])
+    updateSite(a.id, { hosting: null })
+    updateSite(b.id, { hosting: null })
+    expect(listHostings()).not.toContain('Linode')
   })
 })

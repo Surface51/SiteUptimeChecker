@@ -58,6 +58,17 @@ const { data: fleetEvents, refresh: refreshEvents } = useFetch<{ days: number; e
 )
 usePoll(() => Promise.all([refreshPerf(), refreshEvents()]))
 
+const {
+  hours: visitorHours,
+  summary: visitors,
+  available: visitorsAvailable,
+  loading: visitorsLoading,
+} = useFleetVisitors(filteredSites)
+const visitorHourOptions = [
+  { label: '24h', value: 24 },
+  { label: '7d', value: 168 },
+]
+
 // The daily series covers every enabled site; narrow it to the current tag/platform selection.
 const filteredSeries = computed(() => {
   const ids = new Set(filteredSites.value.map((s) => s.id))
@@ -176,6 +187,22 @@ const kpis = computed(() => {
             />
           </div>
         </UiCard>
+
+        <FleetHealthScatter :sites="filteredSites" :requests-by-site="visitors.requestsBySite" />
+
+        <FleetWorldMap
+          title="Fleet visitors"
+          :summary="visitors"
+          :sites="filteredSites"
+          :available="visitorsAvailable"
+          :loading="visitorsLoading"
+          height-class="h-[420px]"
+          :list-count="8"
+        >
+          <template #actions>
+            <UiSegmentedControl v-model="visitorHours" :options="visitorHourOptions" />
+          </template>
+        </FleetWorldMap>
 
         <UiCard>
           <UiSectionHeading as="h3" class="mb-4">

@@ -214,14 +214,6 @@ export interface FleetVisitors {
   rows: FleetVisitorRow[]
 }
 
-/** The worst check status each site had in one UTC hour. */
-export interface FleetStatusHour {
-  siteId: number
-  /** "YYYY-MM-DD HH:00:00", UTC. */
-  hour: string
-  status: CheckStatus
-}
-
 export interface SiteSummary extends Site {
   latestCheck: CheckRow | null
   uptime24h: number | null

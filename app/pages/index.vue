@@ -1,6 +1,5 @@
 <script setup lang="ts">
 const { sites, pending, error, refresh } = useSites()
-const { kiosk, setKiosk, secondsAgo } = useKioskMode(sites, refresh)
 
 useHead({ title: 'Site Uptime' })
 
@@ -66,7 +65,7 @@ watch(view, (v) => {
 </script>
 
 <template>
-  <div class="flex flex-col" :class="kiosk ? 'gap-6' : 'gap-9'">
+  <div class="flex flex-col gap-9">
     <div v-if="error" class="rounded-lg border border-down bg-down-tint p-4 text-sm text-down">
       Failed to load sites: {{ error.message }}
     </div>
@@ -76,93 +75,82 @@ watch(view, (v) => {
     </UiEmptyState>
 
     <template v-else>
-      <!-- Visual order is set with `order-*`: banner, then (kiosk) the tile wall first and the
-           incidents/expiry row underneath, or (normal) the incidents/expiry row above the sites. -->
-      <FleetBanner
-        class="order-1"
-        :sites="filteredSites"
-        :kiosk="kiosk"
-        :seconds-ago="secondsAgo"
-        show-counts
-        @toggle-kiosk="setKiosk(!kiosk)"
-      />
+      <FleetBanner :sites="filteredSites" />
 
-      <div class="grid grid-cols-1 gap-6 lg:grid-cols-2" :class="kiosk ? 'order-3' : 'order-2'">
+      <div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <OpenIncidentsPanel v-if="incidents" :sites="filteredSites" />
-        <ExpiryBar :sites="filteredSites" :class="incidents ? '' : 'lg:col-span-2'" />
+        <ExpiryRunway :sites="filteredSites" :class="incidents ? '' : 'lg:col-span-2'" />
       </div>
 
-      <section class="flex flex-col" :class="kiosk ? 'order-2 gap-5' : 'order-3 gap-4'">
-        <template v-if="!kiosk">
-          <UiSectionHeading>
-            Sites
-            <template #actions>
-              <UiButton variant="ghost" :disabled="runningAllLighthouse" icon="speed" @click="runAllLighthouse">
-                {{ runningAllLighthouse ? 'Queuing…' : 'Run all Lighthouse' }}
-              </UiButton>
-              <UiButton variant="secondary" :icon="showAddForm ? 'close' : 'add'" @click="showAddForm = !showAddForm">
-                {{ showAddForm ? 'Cancel' : 'Add site' }}
-              </UiButton>
-              <UiButton variant="primary" :disabled="checkingAll" icon="refresh" @click="checkAllNow">
-                {{ checkingAll ? 'Checking all…' : 'Check all sites' }}
-              </UiButton>
-            </template>
-          </UiSectionHeading>
+      <section class="flex flex-col gap-4">
+        <UiSectionHeading>
+          Sites
+          <template #actions>
+            <UiButton variant="ghost" :disabled="runningAllLighthouse" icon="speed" @click="runAllLighthouse">
+              {{ runningAllLighthouse ? 'Queuing…' : 'Run all Lighthouse' }}
+            </UiButton>
+            <UiButton variant="secondary" :icon="showAddForm ? 'close' : 'add'" @click="showAddForm = !showAddForm">
+              {{ showAddForm ? 'Cancel' : 'Add site' }}
+            </UiButton>
+            <UiButton variant="primary" :disabled="checkingAll" icon="refresh" @click="checkAllNow">
+              {{ checkingAll ? 'Checking all…' : 'Check all sites' }}
+            </UiButton>
+          </template>
+        </UiSectionHeading>
 
-          <AddSiteForm
-            v-if="showAddForm"
-            @added="
-              () => {
-                refresh()
-                showAddForm = false
-              }
-            "
-          />
+        <AddSiteForm
+          v-if="showAddForm"
+          @added="
+            () => {
+              refresh()
+              showAddForm = false
+            }
+          "
+        />
 
-          <div class="flex flex-wrap items-end gap-4">
-            <div class="min-w-[240px] flex-1">
-              <UiInput v-model="query" placeholder="Search sites by name or URL" />
-            </div>
-            <UiSegmentedControl
-              v-model="layout"
-              :options="[
-                { label: 'By hosting', value: 'hosting', icon: 'dns' },
-                { label: 'Flat', value: 'flat', icon: 'list' },
-              ]"
-            />
-            <UiSegmentedControl
-              v-model="view"
-              :options="[
-                { label: 'Cards', value: 'cards', icon: 'view_agenda' },
-                { label: 'Tiles', value: 'tiles', icon: 'grid_view' },
-                { label: 'List', value: 'list', icon: 'table_rows' },
-              ]"
-            />
+        <div class="flex flex-wrap items-end gap-4">
+          <div class="min-w-[240px] flex-1">
+            <UiInput v-model="query" placeholder="Search sites by name or URL" />
           </div>
+          <UiSegmentedControl
+            v-model="layout"
+            :options="[
+              { label: 'By hosting', value: 'hosting', icon: 'dns' },
+              { label: 'Flat', value: 'flat', icon: 'list' },
+            ]"
+          />
+          <UiSegmentedControl
+            v-model="view"
+            :options="[
+              { label: 'Cards', value: 'cards', icon: 'view_agenda' },
+              { label: 'Tiles', value: 'tiles', icon: 'grid_view' },
+              { label: 'List', value: 'list', icon: 'table_rows' },
+            ]"
+          />
+        </div>
 
-          <FleetFilterBar
-            :all-tags="allTags"
-            :selected-tags="selectedTags"
-            :platform-options="platformOptions"
-            :selected-platforms="selectedPlatforms"
-            @toggle-tag="toggleFilterTag"
-            @toggle-platform="togglePlatform"
-            @clear-tags="selectedTags = []"
-            @clear-platforms="selectedPlatforms = []"
-          >
-            <template #trailing>
-              <UiChip
-                v-for="opt in sortOptions"
-                :key="opt.value"
-                size="sm"
-                :active="sortKey === opt.value"
-                @click="sortKey = opt.value"
-              >
-                Sort: {{ opt.label }}
-              </UiChip>
-            </template>
-          </FleetFilterBar>
-        </template>
+        <FleetFilterBar
+          :all-tags="allTags"
+          :selected-tags="selectedTags"
+          :platform-options="platformOptions"
+          :selected-platforms="selectedPlatforms"
+          @toggle-tag="toggleFilterTag"
+          @toggle-platform="togglePlatform"
+          @clear-tags="selectedTags = []"
+          @clear-platforms="selectedPlatforms = []"
+        >
+          <template #trailing>
+            <UiChip
+              v-for="opt in sortOptions"
+              :key="opt.value"
+              size="sm"
+              :active="sortKey === opt.value"
+              @click="sortKey = opt.value"
+            >
+              Sort: {{ opt.label }}
+            </UiChip>
+          </template>
+        </FleetFilterBar>
 
         <UiEmptyState v-if="!visibleSites.length" icon="filter_alt_off">No sites match.</UiEmptyState>
         <template v-else>
@@ -170,8 +158,7 @@ watch(view, (v) => {
             v-if="pinnedSites.length"
             title="Pinned"
             :sites="pinnedSites"
-            :view="kiosk ? 'tiles' : view"
-            :large="kiosk"
+            :view="view"
             :active-filter-tags="selectedTags"
             :collapsed="collapsed.includes('pinned')"
             @toggle="toggleCollapsed('pinned')"
@@ -184,8 +171,7 @@ watch(view, (v) => {
             :key="group.key"
             :title="group.title"
             :sites="group.sites"
-            :view="kiosk ? 'tiles' : view"
-            :large="kiosk"
+            :view="view"
             :active-filter-tags="selectedTags"
             :collapsed="collapsed.includes(group.key)"
             @toggle="toggleCollapsed(group.key)"

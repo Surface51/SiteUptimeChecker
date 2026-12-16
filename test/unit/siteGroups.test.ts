@@ -18,6 +18,12 @@ describe('groupSites', () => {
     expect(one[0]!.colorIndex).toBe(all[1]!.colorIndex)
   })
 
+  it('lists added hosting names after the built-ins, with their own colors', () => {
+    const groups = groupSites([site(1, null), site(2, 'Linode'), site(3, 'Fly'), site(4, 'Vercel')], 'hosting')
+    expect(groups.map((g) => g.title)).toEqual(['Vercel', 'Fly', 'Linode', 'Unassigned'])
+    expect(new Set(groups.map((g) => g.colorIndex)).size).toBe(4)
+  })
+
   it('returns a single group when not grouping', () => {
     expect(groupSites([site(1, 'ACES'), site(2, null)], 'none')).toMatchObject([{ key: 'all', title: 'All sites' }])
   })
